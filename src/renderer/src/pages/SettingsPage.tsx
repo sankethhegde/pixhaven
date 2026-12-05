@@ -64,19 +64,21 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
             <div className="flex-1 text-sm text-muted">On: only browsing, playing and the features ticked below run. The rest is switched off (its tab is hidden and nothing of it runs in the background). Also on Home.</div>
             <Toggle checked={!!settings.lite?.on} onChange={on => void set({ lite: { ...(settings.lite ?? { keep: [] }), on } })} label="Light mode" />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-2">
             <div className="text-xs font-semibold uppercase tracking-wide text-muted">Keep these in Light mode</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
             {LITE_FEATURES.map(f => {
               const keep = settings.lite?.keep ?? [];
               const on = keep.includes(f.id);
               return (
-                <label key={f.id} className="flex items-start gap-2.5 py-1.5 cursor-pointer" data-lite-feature={f.id}>
-                  <input type="checkbox" className="mt-1" checked={on} aria-label={f.label}
+                <label key={f.id} className={`flex items-start gap-2.5 p-2 rounded-lg cursor-pointer border ${on ? 'border-accent/40 bg-accent-soft/40' : 'border-transparent hover:bg-panel-2'}`} data-lite-feature={f.id} title={f.note}>
+                  <input type="checkbox" className="mt-0.5 accent-[var(--color-accent)]" checked={on} aria-label={f.label}
                     onChange={() => void set({ lite: { on: !!settings.lite?.on, keep: on ? keep.filter(x => x !== f.id) : [...keep, f.id] } })} />
-                  <span><span className="text-sm">{f.label}</span><span className="block text-xs text-muted">{f.note}</span></span>
+                  <span className="min-w-0"><span className="text-sm">{f.label}</span><span className="block text-xs text-muted line-clamp-2">{f.note}</span></span>
                 </label>
               );
             })}
+            </div>
           </div>
         </Card>
 

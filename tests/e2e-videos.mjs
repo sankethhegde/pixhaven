@@ -331,6 +331,41 @@ export default async function run(win, app) {
     check('Theatre: when the next video starts, the page goes back up to the video', down > 100 && upTop < 5, `scrolled to ${down}, then ${upTop} after the next video started`);
     await js(`localStorage.setItem('watch.theatre', '0')`);
     await key('Escape');
+
+    // ---- 1.1.4: watched to the end, the Watched filter and counts; "Same labels" in More like this ----
+    await sleep(500);
+    await js(`${tileOf('c city.mp4')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await waitFor(async () => (await js(`document.querySelector('[data-testid=watch-title]')?.innerText`)) === 'c city.mp4', 10000);
+    await waitFor(async () => (await js(`${vid}?.duration ?? 0`)) > 1, 10000);
+    await js(`(v => { v.currentTime = v.duration - 0.3; v.play(); })(${vid})`);
+    await soft(waitFor(async () => (await js(`document.querySelector('[data-testid=watch-title]')?.innerText`)) !== 'c city.mp4', 10000));   // ended: next one starts
+    await key('Escape'); await sleep(800);
+    const watchedPaths = await js('window.clearup.player.watchedPaths()');
+    await soft(waitFor(async () => !!(await js(`${tileOf('c city.mp4')}?.querySelector('[data-testid=watched-badge]')`)), 5000));
+    const head = await count();
+    check('a video played to the end is marked watched (badge, and "1 watched" in the count)', watchedPaths.some(p => p.endsWith('c city.mp4')) && !!(await js(`${tileOf('c city.mp4')}?.querySelector('[data-testid=watched-badge]')`)) && /· 1 watched/.test(head), head);
+    const seg = label => js(`[...document.querySelectorAll('[role=radiogroup][aria-label=Watched] [role=radio]')].find(b => b.innerText.startsWith(${JSON.stringify(label)}))?.click()`).then(() => sleep(500));
+    await seg('Watched');
+    const onlyWatched = (await names()).sort();
+    await seg('Unwatched');
+    const onlyNot = (await names()).sort();
+    const seenSeg = await js(`[...document.querySelectorAll('[role=radiogroup][aria-label=Watched] [role=radio]')].map(b => b.innerText)`);
+    await shot('13-watched-filter');
+    await seg('All');
+    check('"Watched" filter: Watched shows only it, Unwatched all the others, with counts', JSON.stringify(onlyWatched) === '["c city.mp4"]' && !onlyNot.includes('c city.mp4') && onlyNot.length === (await names()).length - 1,
+      `${seenSeg.join(' | ')} · watched: ${onlyWatched.join(', ')} · unwatched: ${onlyNot.length}`);
+    // Same labels: two videos with the label "Beach trip".
+    for (const n of ['p1 sunset.mp4', 'random clip.mp4']) { const p = path.join(M, n); const st = fs.statSync(p); await js(`window.clearup.tags.addLabel([${JSON.stringify({ path: p, size: st.size, mtime: st.mtimeMs })}], 'Beach trip', null)`); }
+    await js(`window.clearup.watch.query({ text: '', type: 'video', filter: { labels: [], mode: 'any', minStars: 0 }, root: null, limit: 10 })`);
+    await sleep(600);
+    await openFull('random clip.mp4');
+    await key('i');
+    await soft(waitFor(async () => (await more('label')).length > 0, 3000));
+    const byLabel = await more('label');
+    const why = await js(`document.fullscreenElement?.querySelector('[data-testid=more-labels]')?.innerText ?? ''`);
+    await shot('14-more-like-this-labels');
+    check('"More like this": videos with the same labels', JSON.stringify(byLabel) === '["p1 sunset.mp4"]' && /Beach trip/.test(why), `${byLabel.join(', ')} · ${why.replace(/\n/g, ' | ')}`);
+    await js('document.exitFullscreen().catch(() => {})'); await sleep(600); await key('Escape');
   } catch (e) {
     check('e2e run', false, String(e?.stack ?? e));
     await shot('zz-failure').catch(() => {});

@@ -145,7 +145,7 @@ export function Tidy({ settings, onSettings, tab, onTab, initialFolder, onConsum
             <div className="rounded-full p-3 bg-accent-soft text-accent"><Icon name={tab === 'dupes' ? 'copy' : 'calendar'} size={24} /></div>
             <div className="flex-1 min-w-0">
               <div className="font-semibold">{folder ? base(folder) : 'Choose a folder of photos'}</div>
-              <div className="text-sm text-muted truncate selectable">{folder ?? (tab === 'dupes' ? 'PixHaven finds identical files, resized copies and blurry shots. You choose what to set aside.' : 'PixHaven sorts photos into Year / Month or Country / City folders, using the date and GPS saved in each photo.')}</div>
+              <div className={`text-sm text-muted selectable ${folder ? 'truncate' : ''}`}>{folder ?? (tab === 'dupes' ? 'PixHaven finds identical files, resized copies and blurry shots. You choose what to set aside.' : 'PixHaven sorts photos into Year / Month or Country / City folders, using the date and GPS saved in each photo.')}</div>
             </div>
             <Button onClick={async () => { const f = await api.openFolder('Choose a folder of photos'); if (f) choose(f); }}><Icon name="folder" size={16} />{folder ? 'Change…' : 'Choose folder…'}</Button>
           </div>

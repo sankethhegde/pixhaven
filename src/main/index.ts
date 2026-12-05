@@ -639,6 +639,8 @@ handle('player:loadSubtitle', async (id: string) => {
 handle('player:frame', (p: string, t: number) => player.frame(p, t));
 handle('player:position', (p: string, t: number, d: number) => { player.savePosition(p, t, d); send('player:positions', { [p]: tags.tagStore().positions([p])[p] ?? null }); });
 handle('player:positions', (paths: string[]) => tags.tagStore().positions(paths));   // 1.0.8: the line under video thumbnails
+handle('player:watchedPaths', () => tags.tagStore().watchedPaths());                        // 1.1.4: Watched filter
+handle('player:setWatched', (p: string, on: boolean, d: number) => { tags.tagStore().setWatched(p, on, d); send('player:positions', { [p]: tags.tagStore().positions([p])[p] ?? null }); });
 handle('player:playing', (b: boolean) => { player.playing(b); watch.pause('player', b); });
 handle('player:recent', async () => privacy.paths(await player.recent(), r => r.path));
 handle('player:clearRecent', (paths?: string[]) => player.clearRecent(paths));   // 1.0.9

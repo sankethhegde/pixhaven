@@ -87,6 +87,8 @@ export class TagStore {
     // 1.0.9: "Clear" on Home's Recently played hides videos from it (their resume place and watched line stay).
     const pcols = (this.db.prepare('PRAGMA table_info(playback)').all() as { name: string }[]).map(c => c.name);
     if (!pcols.includes('in_recent')) this.db.exec('ALTER TABLE playback ADD COLUMN in_recent INTEGER NOT NULL DEFAULT 1');
+    // 1.1.4: watched = played to the end (when, 0 = not watched). Videos already played to the end count as watched.
+    if (!pcols.includes('watched')) this.db.exec('ALTER TABLE playback ADD COLUMN watched INTEGER NOT NULL DEFAULT 0; UPDATE playback SET watched = updated WHERE duration > 0 AND position >= duration - 0.5');
     if (!lcols.includes('origin')) this.db.exec('ALTER TABLE labels ADD COLUMN origin TEXT; ALTER TABLE labels ADD COLUMN origin_file TEXT; ALTER TABLE labels ADD COLUMN origin_sure INTEGER NOT NULL DEFAULT 1');
   }
 
@@ -514,18 +516,36 @@ export class TagStore {
   position(p: string): number | null {
     return (this.db.prepare('SELECT position FROM playback WHERE path = ?').get(p) as { position: number } | undefined)?.position ?? null;
   }
-  /** 1.0.8: where each of these videos was left (for the line under thumbnails). */
-  positions(paths: string[]): Record<string, { position: number; duration: number }> {
-    const out: Record<string, { position: number; duration: number }> = {};
+  /** 1.0.8: where each of these videos was left (for the line under thumbnails); 1.1.4: and whether it was watched. */
+  positions(paths: string[]): Record<string, { position: number; duration: number; watched: boolean }> {
+    const out: Record<string, { position: number; duration: number; watched: boolean }> = {};
     for (let i = 0; i < paths.length; i += 500) {
       const part = paths.slice(i, i + 500);
-      const rows = this.db.prepare(`SELECT path, position, duration FROM playback WHERE path IN (${part.map(() => '?').join(',')})`).all(...part) as { path: string; position: number; duration: number }[];
-      for (const r of rows) if (r.duration > 0 && r.position >= 5) out[r.path] = { position: r.position, duration: r.duration };
+      const rows = this.db.prepare(`SELECT path, position, duration, watched FROM playback WHERE path IN (${part.map(() => '?').join(',')})`).all(...part) as { path: string; position: number; duration: number; watched: number }[];
+      for (const r of rows) if (r.duration > 0 && (r.position >= 5 || r.watched)) out[r.path] = { position: r.position, duration: r.duration, watched: r.watched > 0 };
     }
     return out;
   }
+  /**
+   * 1.1.4: a video played to the end is watched. Played again, it stays watched until a quarter of it has been seen
+   * again: then it counts as not watched until it is finished once more.
+   */
   savePosition(p: string, position: number, duration: number): void {
-    this.db.prepare('INSERT OR REPLACE INTO playback (path, position, duration, updated) VALUES (?, ?, ?, ?)').run(p, position, duration, Date.now());
+    const prev = (this.db.prepare('SELECT watched FROM playback WHERE path = ?').get(p) as { watched: number } | undefined)?.watched ?? 0;
+    let watched = prev;
+    if (duration > 0 && position >= duration - 0.5) watched = prev || Date.now();
+    else if (prev && duration > 0 && position >= duration * 0.25) watched = 0;
+    this.db.prepare('INSERT OR REPLACE INTO playback (path, position, duration, updated, watched) VALUES (?, ?, ?, ?, ?)').run(p, position, duration, Date.now(), watched);
+  }
+  /** 1.1.4: every video watched to the end (for the Watched filter and counts). */
+  watchedPaths(): string[] {
+    return (this.db.prepare('SELECT path FROM playback WHERE watched > 0').all() as { path: string }[]).map(r => r.path);
+  }
+  /** 1.1.4: mark watched / not watched by hand (the details card). */
+  setWatched(p: string, on: boolean, duration: number): void {
+    const r = this.db.prepare('SELECT 1 FROM playback WHERE path = ?').get(p);
+    if (r) this.db.prepare('UPDATE playback SET watched = ?, position = CASE WHEN ? THEN position ELSE 0 END WHERE path = ?').run(on ? Date.now() : 0, on ? 1 : 0, p);
+    else if (on) this.db.prepare('INSERT INTO playback (path, position, duration, updated, watched, in_recent) VALUES (?, ?, ?, ?, ?, 0)').run(p, duration, duration, Date.now(), Date.now());
   }
   recent(limit: number): Omit<RecentVideo, 'size' | 'mtime'>[] {
     return this.db.prepare('SELECT path, position, duration, updated FROM playback WHERE in_recent = 1 ORDER BY updated DESC LIMIT ?').all(limit) as unknown as RecentVideo[];

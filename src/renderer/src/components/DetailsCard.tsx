@@ -8,6 +8,7 @@ import { api, errorText, fmtBytes, fmtClock } from '../api';
 import { Icon } from './ui';
 import { TagEditor } from './Tags';
 import * as T from '../tags';
+import * as P from '../positions';
 
 const cache = new Map<string, FileDetails>();
 const keyOf = (e: MediaEntry) => `${e.path}|${e.size}|${e.mtime}`;
@@ -96,6 +97,9 @@ function One({ e, info, d, error, labelNames, onOpen }: {
   const w = d?.width ?? info?.width, h = d?.height ?? info?.height;
   const duration = d?.duration ?? info?.duration;
   const offline = !!(e as { offline?: boolean }).offline;
+  // 1.1.4: watched or how far, kept up to date while it plays
+  P.usePositions();
+  useEffect(() => { if (e.kind === 'video') { P.want([e.path]); void P.loadWatched(); } }, [e.path, e.kind]);
   return (
     <div className="p-4 space-y-3">
       {e.kind !== 'folder' && (
@@ -111,6 +115,7 @@ function One({ e, info, d, error, labelNames, onOpen }: {
         <div className="text-xs text-muted break-all mt-0.5" title={folder}>{folder}</div>
       </div>
       <dl>
+        {e.kind === 'video' && <Row label="Watched" testid="watched">{P.isWatched(e.path) ? 'Yes, to the end' : P.watched(e.path) !== null ? `${Math.round(P.watched(e.path)! * 100)} % so far` : 'Not yet'}</Row>}
         <Row label="Type">{e.kind === 'folder' ? 'Folder' : `${e.kind === 'video' ? 'Video' : 'Photo'}${d?.format ? ` · ${d.format}` : ''}`}</Row>
         {e.kind !== 'folder' && <Row label="Size">{fmtBytes(e.size)}</Row>}
         {w && h ? <Row label="Resolution" testid="resolution">{w} × {h}{e.kind === 'image' ? megapixels(w, h) : ''}</Row> : null}
@@ -147,6 +152,8 @@ function One({ e, info, d, error, labelNames, onOpen }: {
           {onOpen && <SmallButton onClick={() => onOpen(e)} icon={e.kind === 'video' ? 'play' : e.kind === 'folder' ? 'folder' : 'image'}>{e.kind === 'video' ? 'Play' : 'Open'}</SmallButton>}
           {!e.path.startsWith('attic://') && <SmallButton onClick={() => void api.showItem(e.path)} icon="external">Show in Explorer</SmallButton>}
           <SmallButton onClick={() => void api.copyText(e.path)} icon="copy">Copy path</SmallButton>
+          {/* 1.1.4: watched is set by playing to the end; this changes it by hand */}
+          {e.kind === 'video' && <SmallButton onClick={() => void api.player.setWatched(e.path, !P.isWatched(e.path), duration ?? 0)} icon={P.isWatched(e.path) ? 'x' : 'check'}>{P.isWatched(e.path) ? 'Mark as not watched' : 'Mark as watched'}</SmallButton>}
         </div>
       )}
     </div>

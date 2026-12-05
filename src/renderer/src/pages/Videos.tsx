@@ -11,9 +11,11 @@ import { WatchPage } from '../components/WatchPage';
 import { FilterBar, NO_FILTER, filterActive } from '../components/Tags';
 import { Button, Icon, Notice, Segmented } from '../components/ui';
 import * as T from '../tags';
+import * as P from '../positions';
 import { MoveToAtticButton, useAttic, useTransferDone } from '../components/attic';
 
 type Source = 'all' | 'pc' | 'external' | 'network' | 'attic';
+type Seen = 'all' | 'unwatched' | 'watched';   // 1.1.4: by what you watched to the end
 type Order = 'date:desc' | 'date:asc' | 'name:asc' | 'name:desc' | 'size:desc' | 'size:asc';
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 const rootOf = (p: string) => (/^[a-z]:/i.test(p) ? p.slice(0, 2).toUpperCase() + '\\' : p.startsWith('\\\\') ? p.split('\\').slice(0, 4).join('\\') : '/');
@@ -45,6 +47,10 @@ export function Videos({ active }: { active: boolean }) {
   const [filter, setFilter] = useState<TagFilter>(NO_FILTER);
   const [showFilter, setShowFilter] = useState(false);
   const [source, setSource] = useState<Source>('all');
+  const [seen, setSeenState] = useState<Seen>(() => (store.get('videos.seen') as Seen) || 'all');
+  const setSeen = (v: Seen) => { setSeenState(v); store.set('videos.seen', v); };
+  P.usePositions();
+  useEffect(() => { void P.loadWatched(); }, []);
   const [order, setOrderState] = useState<Order>(() => (store.get('videos.order') as Order) || 'date:desc');
   const setOrder = (o: Order) => { setOrderState(o); store.set('videos.order', o); };
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -111,13 +117,17 @@ export function Videos({ active }: { active: boolean }) {
     const d = drives.find(x => rootOf(x.path) === rootOf(p));
     return d?.kind === 'removable' ? 'external' : d?.kind === 'network' || p.startsWith('\\\\') ? 'network' : 'pc';
   }, [drives]);
-  const shown = useMemo(() => {
+  const here = useMemo(() => {
     const list = [...(items ?? []), ...atticShown].filter(e => source === 'all' || kindOf(e.path) === source);
     const [by, dir] = order.split(':');
     const cmp = by === 'date' ? (a: MediaEntry, b: MediaEntry) => a.mtime - b.mtime : by === 'size' ? (a: MediaEntry, b: MediaEntry) => a.size - b.size
       : (a: MediaEntry, b: MediaEntry) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     return onceEach(list.sort((a, b) => (dir === 'desc' ? -cmp(a, b) : cmp(a, b))));
   }, [items, atticShown, source, order, kindOf]);
+  // 1.1.4: watched or not (played to the end), counted over where you are looking; the list follows "Watched".
+  const watchedN = here.filter(e => P.isWatched(e.path)).length;
+  const shown = useMemo(() => (seen === 'all' ? here : here.filter(e => P.isWatched(e.path) === (seen === 'watched'))),
+    [here, seen, watchedN]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = useMemo(() => {
     const c = { pc: 0, external: 0, network: 0, attic: 0 };
     const seen = { pc: new Set<string>(), external: new Set<string>(), network: new Set<string>(), attic: new Set<string>() };
@@ -186,7 +196,7 @@ export function Videos({ active }: { active: boolean }) {
         <Icon name="video" size={20} className="text-accent" />
         <h1 className="text-lg font-semibold">Videos</h1>
         <span className="text-sm text-muted" data-testid="videos-count">
-          {items === null ? 'Loading…' : `${shown.length.toLocaleString()} video${shown.length === 1 ? '' : 's'}${shown.length ? ` · ${fmtBytes(totalSize)}` : ''}${total?.truncated ? ` (the newest ${items.length.toLocaleString()} of ${total.total.toLocaleString()})` : ''}`}
+          {items === null ? 'Loading…' : `${shown.length.toLocaleString()} video${shown.length === 1 ? '' : 's'}${shown.length ? ` · ${fmtBytes(totalSize)}` : ''}${here.length ? ` · ${watchedN.toLocaleString()} watched` : ''}${total?.truncated ? ` (the newest ${items.length.toLocaleString()} of ${total.total.toLocaleString()})` : ''}`}
         </span>
         <div className="ml-auto relative w-64">
           <Icon name="search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
@@ -215,10 +225,15 @@ export function Videos({ active }: { active: boolean }) {
         </div>
       </div>
       <div className="flex items-center gap-3 px-5 h-12 border-b border-line shrink-0 flex-wrap">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted">Where</span>
         <Segmented label="Where" value={source} onChange={setSource} options={[
           { value: 'all', label: `All` }, { value: 'pc', label: `This PC (${counts.pc})` },
           { value: 'external', label: `External drives (${counts.external})` }, ...(counts.network ? [{ value: 'network' as const, label: `Network (${counts.network})` }] : []),
           ...(attic.state === 'connected' ? [{ value: 'attic' as const, label: `Attic (${counts.attic})` }] : []),
+        ]} />
+        <span className="text-xs font-medium uppercase tracking-wide text-muted ml-1">Show</span>
+        <Segmented label="Watched" value={seen} onChange={setSeen} options={[
+          { value: 'all', label: 'All' }, { value: 'unwatched', label: `Unwatched (${(here.length - watchedN).toLocaleString()})` }, { value: 'watched', label: `Watched (${watchedN.toLocaleString()})` },
         ]} />
         <button onClick={() => setShowFilter(!showFilter)} aria-expanded={showFilter} aria-label="Filter by labels and stars"
           className={`h-8 px-3 rounded-lg border text-sm flex items-center gap-1.5 ${filterActive(filter) ? 'border-accent text-accent bg-accent-soft' : 'border-line hover:bg-panel-2'}`}>
@@ -258,9 +273,9 @@ export function Videos({ active }: { active: boolean }) {
               </div>
             </div>
           ) : items !== null && !shown.length ? (
-            <div className="flex-1 flex items-center justify-center text-sm text-muted p-6"><Notice>{query || filterActive(filter) || source !== 'all' ? 'No videos match.' : indexing.length ? 'Finding videos… they appear here as they are found.' : 'No videos in the folders and drives added so far.'}</Notice></div>
+            <div className="flex-1 flex items-center justify-center text-sm text-muted p-6"><Notice>{query || filterActive(filter) || source !== 'all' || seen !== 'all' ? 'No videos match.' : indexing.length ? 'Finding videos… they appear here as they are found.' : 'No videos in the folders and drives added so far.'}</Notice></div>
           ) : (
-            <MediaGrid items={shown} infos={infos.current} view="grid" size="m" selected={selected} onVisible={onVisible} resetKey={`${source}|${order}|${query}`}
+            <MediaGrid wide items={shown} infos={infos.current} view="grid" size="m" selected={selected} onVisible={onVisible} resetKey={`${source}|${seen}|${order}|${query}`}
               showFolder={e => e.path.replace(/[\\/][^\\/]*$/, '')} onClick={onClick} onOpen={i => setWatching(i)} />
           )}
         </div>

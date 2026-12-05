@@ -329,7 +329,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
           </div>
         </div>
         {(full || !embedded) && <button onClick={toggleMore} className={`${btn} ${moreOpen ? 'bg-white/15' : ''}`} aria-label="More like this" aria-expanded={moreOpen}
-          title="More like this: the same people, similar names (I)" data-testid="more-button"><Icon name="info" /></button>}
+          title="More like this: the same people, labels or similar names (I)" data-testid="more-button"><Icon name="info" /></button>}
         <button onClick={onClose} className={btn} aria-label="Close player" title="Close"><Icon name="x" /></button>
       </div>
 

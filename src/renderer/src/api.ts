@@ -92,7 +92,9 @@ interface PlayerApi {
   loadSubtitle(id: string): Promise<{ tracks: SubtitleTrack[]; id: string } | null>;
   frame(p: string, t: number): Promise<string>;
   position(p: string, t: number, d: number): Promise<void>;
-  positions(paths: string[]): Promise<Record<string, { position: number; duration: number }>>;
+  positions(paths: string[]): Promise<Record<string, { position: number; duration: number; watched?: boolean }>>;
+  watchedPaths(): Promise<string[]>;                                  // 1.1.4
+  setWatched(p: string, on: boolean, duration: number): Promise<void>;
   playing(b: boolean): Promise<void>;
   recent(): Promise<RecentVideo[]>;
   clearRecent(paths?: string[]): Promise<void>;
@@ -202,7 +204,7 @@ interface Api {
   onVideoFaces(cb: (v: VideoFaces) => void): Off;
   onDupesState(cb: (s: DupeScanState) => void): Off;
   onDupesApply(cb: (p: DupeApplyProgress) => void): Off;
-  onPositions(cb: (p: Record<string, { position: number; duration: number } | null>) => void): Off;
+  onPositions(cb: (p: Record<string, { position: number; duration: number; watched?: boolean } | null>) => void): Off;
   onAtticTransfer(cb: (t: AtticTransfer) => void): Off;
   onLibSearch(cb: (u: SearchUpdate) => void): Off;
   watch: WatchApi;

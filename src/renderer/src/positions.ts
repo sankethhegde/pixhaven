@@ -3,13 +3,28 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 
-type Pos = { position: number; duration: number };
+type Pos = { position: number; duration: number; watched?: boolean };
 const known = new Map<string, Pos | null>();     // null: asked, never watched
 const asking = new Set<string>();
 const subs = new Set<() => void>();
 const changed = () => { for (const f of subs) f(); };
 
-api.onPositions(p => { for (const [k, v] of Object.entries(p)) known.set(k, v); changed(); });
+// 1.1.4: which videos were watched to the end (all of them, for the Watched filter and counts).
+const done = new Set<string>();
+const key = (p: string) => p.toLowerCase();
+let doneLoaded: Promise<void> | null = null;
+/** Loads the watched videos once (Videos tab); kept up to date as videos are played. */
+export function loadWatched(): Promise<void> {
+  doneLoaded ??= api.player.watchedPaths().then(l => { for (const p of l) done.add(key(p)); changed(); }).catch(() => { doneLoaded = null; });
+  return doneLoaded;
+}
+/** Played to the end (and not a quarter into a rewatch since). */
+export const isWatched = (path: string): boolean => done.has(key(path));
+
+api.onPositions(p => {
+  for (const [k, v] of Object.entries(p)) { known.set(k, v); if (v?.watched) done.add(key(k)); else done.delete(key(k)); }
+  changed();
+});
 
 let queue: string[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -20,7 +35,7 @@ export function want(paths: string[]): void {
   timer = setTimeout(() => {
     const batch = queue; queue = []; timer = null;
     void api.player.positions(batch).then(r => {
-      for (const p of batch) { known.set(p, r[p] ?? null); asking.delete(p); }
+      for (const p of batch) { known.set(p, r[p] ?? null); asking.delete(p); if (r[p]?.watched) done.add(key(p)); }
       changed();
     }).catch(() => { for (const p of batch) asking.delete(p); });
   }, 60);

@@ -253,6 +253,13 @@ phase0/              proof of concept + PHASE0-RESULTS.md
 - **Live wallpapers for nightOwl (Video editor, 1.0.5):** a tip says which format to use: MP4 (H.264), sound off,
   1080p (WebM VP9 second; HEVC needs Microsoft's HEVC Video Extensions, so a wallpaper may stay blank). "Use live
   wallpaper settings" sets that in one click; H.264 carries a "Best for nightOwl live wallpaper" badge.
+- **Watched (1.1.4):** a video played to the end is watched (`playback.watched`); played again, it counts as not watched
+  once a quarter of it has been seen, until it is finished again. Videos tab: Show All / Unwatched / Watched (with
+  Where), "N watched" in the count, a Watched badge on tiles and in Up next; the details card can mark it by hand.
+- **More like this: same labels (1.1.4):** the i panel lists videos sharing labels, most in common first.
+- **UI polish (1.1.4):** widescreen tiles in Videos, labelled filter rows, one-line sidebar names ("Wallpapers"), Home
+  browse card full width, wrapped descriptions in Sort by person and Tidy up, Upscale's subtitle, Light mode's
+  choices in two columns. `npm run e2e:tour` takes a screenshot of every screen, dark and light.
 - **Code projects left out (1.1.3):** folders with a .git folder (below a watched folder) are not indexed, so test videos
   of programming projects do not show in Videos or Duplicate videos (`inProject`, `purgeProjects` at start). The
   Library still shows them when browsed.

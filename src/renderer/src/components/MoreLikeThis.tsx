@@ -1,5 +1,5 @@
 // 1.0.13: "More like this" in the player (the i button, full screen): other videos of the list with the same people
-// in them, then those with similar names. Made to be instant: names are compared in memory (rare words, like a
+// in them, 1.1.4: then those with the same labels, then those with similar names. Made to be instant: names are compared in memory (rare words, like a
 // person's name, count most), and the people come from "People in this video" answers already worked out — no new
 // search is started here.
 import { useEffect, useMemo, useState } from 'react';
@@ -92,19 +92,36 @@ export function MoreLikeThis({ items, index, infos, onIndex, onClose, faded, onW
     return [...out].map(([i, why]) => ({ i, why, score: why.length })).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 30);
   }, [people, at, items, index]);
   const shownPeople = new Set(samePeople.map(h => h.i));
-  const names = byName.filter(h => !shownPeople.has(h.i));
+  // 1.1.4: videos sharing labels with this one, most labels in common first.
+  const tags = T.useTags();
+  useEffect(() => { void T.loadLabels(); }, [item.path]);   // label names up to date
+  const labelsOf = (e: MediaEntry) => T.tagsOf(e.path)?.labels ?? (e as { labels?: number[] }).labels ?? [];
+  const mine = labelsOf(item);
+  const sameLabels = useMemo(() => {
+    if (!mine.length) return [];
+    const want = new Set(mine);
+    const out: { i: number; why: string[]; score: number }[] = [];
+    items.forEach((e, i) => {
+      if (i === index || e.kind !== 'video' || shownPeople.has(i)) return;
+      const shared = labelsOf(e).filter(l => want.has(l));
+      if (shared.length) out.push({ i, why: shared.map(id => tags.label(id)?.name ?? '').filter(Boolean), score: shared.length });
+    });
+    return out.sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 30);
+  }, [items, index, mine.join(','), samePeople, tags.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownLabels = new Set(sameLabels.map(h => h.i));
+  const names = byName.filter(h => !shownPeople.has(h.i) && !shownLabels.has(h.i));
 
   // Thumbnails and lengths for what is listed.
   useEffect(() => {
-    const want = [...samePeople, ...names].map(h => items[h.i]).filter(e => !infos.get(e.path)?.thumb);
+    const want = [...samePeople, ...sameLabels, ...names].map(h => items[h.i]).filter(e => !infos.get(e.path)?.thumb);
     if (!want.length) return;
     let live = true;
     api.lib.thumbs(want.map(T.ref)).then(ready => { for (const i of ready) infos.set(i.path, i); if (live && ready.length) setTick(t => t + 1); }).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [samePeople, byName]);
+  }, [samePeople, sameLabels, byName]);
 
-  const row = (h: Hit | { i: number; why: string[] }, kind: 'people' | 'name') => {
+  const row = (h: Hit | { i: number; why: string[] }, kind: 'people' | 'label' | 'name') => {
     const e = items[h.i];
     const inf = infos.get(e.path);
     return (
@@ -116,7 +133,7 @@ export function MoreLikeThis({ items, index, infos, onIndex, onClose, faded, onW
         </div>
         <div className="min-w-0 py-0.5">
           <div className="text-[13px] leading-snug line-clamp-2 break-words">{e.name}</div>
-          <div className="text-[11px] text-white/55 mt-0.5 truncate">{kind === 'people' ? h.why.join(', ') : `“${h.why.join('”, “')}”`}</div>
+          <div className="text-[11px] text-white/55 mt-0.5 truncate">{kind === 'name' ? `“${h.why.join('”, “')}”` : h.why.join(', ')}</div>
         </div>
       </button>
     );
@@ -136,13 +153,19 @@ export function MoreLikeThis({ items, index, infos, onIndex, onClose, faded, onW
             {samePeople.map(h => row(h, 'people'))}
           </section>
         )}
+        {sameLabels.length > 0 && (
+          <section data-testid="more-labels">
+            <div className="px-2 pb-1 text-[11px] uppercase tracking-wide text-white/50">Same labels</div>
+            {sameLabels.map(h => row(h, 'label'))}
+          </section>
+        )}
         {names.length > 0 && (
           <section data-testid="more-names">
             <div className="px-2 pb-1 text-[11px] uppercase tracking-wide text-white/50">Similar names</div>
             {names.map(h => row(h, 'name'))}
           </section>
         )}
-        {people && !samePeople.length && !names.length && <div className="px-2 text-sm text-white/60">No other videos with the same people or a similar name in this list.</div>}
+        {people && !samePeople.length && !sameLabels.length && !names.length && <div className="px-2 text-sm text-white/60">No other videos with the same people, labels or a similar name in this list.</div>}
         {people && !people.names.length && (
           <div className="px-2 text-[11px] text-white/45">People appear here once “People in this video” has looked at this video (Theatre, under the video).</div>
         )}

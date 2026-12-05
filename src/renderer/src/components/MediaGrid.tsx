@@ -29,6 +29,7 @@ interface Props {
   onCols?: (cols: number) => void;             // tiles per row, for Up/Down
   resetKey?: string;                           // back to the top when this changes (a new folder or view), not on every edit
   onDragItem?: (index: number, e: DragEvent) => void;   // v1.0.4: drag to a Library tab
+  wide?: boolean;                              // 1.1.4: widescreen tiles (the Videos tab), not square
 }
 
 const ext = (n: string) => n.slice(n.lastIndexOf('.') + 1).toLowerCase();
@@ -39,7 +40,7 @@ export const alsoText = (names: string[]) => {
 };
 const fmtDate = (ms: number) => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
-export function MediaGrid({ items, infos, view, size, selected, showFolder, onVisible, onClick, onOpen, focused = null, onCols, resetKey, onDragItem }: Props) {
+export function MediaGrid({ items, infos, view, size, selected, showFolder, onVisible, onClick, onOpen, focused = null, onCols, resetKey, onDragItem, wide = false }: Props) {
   const lite = useLite();   // 1.1.2: Light mode can switch the hover preview off
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -80,9 +81,10 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
   // New folder or search: back to the top.
   useEffect(() => { if (box.current) box.current.scrollTop = 0; scrolled.current = 0; setTop(0); }, [resetKey ?? items]);
 
-  const tile = TILE[size];
+  const tile = wide ? Math.round(TILE[size] * 1.4) : TILE[size];
+  const thumbW = tile - 12, thumbH = wide ? Math.round((thumbW * 9) / 16) : thumbW;
   const cols = view === 'grid' ? Math.max(1, Math.floor((width - 16 + GAP) / (tile + GAP))) : 1;
-  const rowH = view === 'grid' ? tile + LABEL + GAP : LIST_ROW;
+  const rowH = view === 'grid' ? thumbH + 12 + LABEL + GAP : LIST_ROW;
   const left = Math.max(8, Math.floor((width - (cols * tile + (cols - 1) * GAP)) / 2));   // centre the columns
   const rows = Math.ceil(items.length / cols);
   const firstRow = Math.max(0, Math.floor(top / rowH) - OVERSCAN);
@@ -108,6 +110,7 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first, last, items]);
   P.usePositions();
+  useEffect(() => { void P.loadWatched(); }, []);   // 1.1.4: the Watched badge
   // 1.0.8: resting on a video thumbnail plays it there (after HOVER_DELAY_MS).
   const [hovered, setHovered] = useState<string | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -130,9 +133,9 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
       const r = Math.floor(i / cols), c = i % cols;
       cells.push(
         <div key={e.path} {...common} className={`absolute rounded-xl p-1.5 cursor-default ${sel ? 'bg-accent-soft ring-2 ring-accent' : 'hover:bg-panel-2'} ${foc ? 'outline-2 outline-dashed outline-offset-2 outline-accent' : ''}`}
-          style={{ left: left + c * (tile + GAP), top: 8 + r * rowH, width: tile, height: tile + LABEL }}>
+          style={{ left: left + c * (tile + GAP), top: 8 + r * rowH, width: tile, height: thumbH + 12 + LABEL }}>
           <div className="relative" {...(e.kind === 'video' && !(e as { offline?: boolean }).offline && !lite.off('hover') ? { onMouseEnter: () => hoverOn(e.path), onMouseLeave: hoverOff } : {})}>
-            <Thumb entry={e} info={info} px={tile - 12} offline={(e as { offline?: boolean }).offline} />
+            <Thumb entry={e} info={info} px={thumbW} h={thumbH} offline={(e as { offline?: boolean }).offline} />
             {hovered === e.path && <HoverPreview path={e.path} />}
             {e.kind === 'video' && P.watched(e.path) !== null && (
               <div className="absolute left-0 right-0 bottom-0 h-1 rounded-b-lg overflow-hidden bg-white/25 pointer-events-none" data-watched={Math.round(P.watched(e.path)! * 100)}>
@@ -143,6 +146,7 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
               title={`Group photo: kept in “${e.taggedFrom}”, shown here too.`}>Kept in · {e.taggedFrom}</span>}
             {e.alsoIn?.length ? <span className="absolute left-1 bottom-1 max-w-[85%] truncate rounded bg-accent/85 text-accent-fg text-[10px] px-1.5 py-0.5" data-testid="alsoin-badge"
               title={`Group photo kept here, also shown in ${alsoText(e.alsoIn)}.`}>Also in · {e.alsoIn.length === 1 ? e.alsoIn[0] : `${e.alsoIn.length} folders`}</span> : null}
+            {e.kind === 'video' && P.isWatched(e.path) && <span className="absolute right-1 top-1 rounded-full bg-black/70 text-white text-[10px] pl-1 pr-1.5 py-0.5 flex items-center gap-0.5" data-testid="watched-badge" title="Watched to the end"><Icon name="check" size={10} />Watched</span>}
             {e.copies?.length ? <span className="absolute left-1 top-1 rounded bg-black/65 text-white text-[10px] px-1.5 py-0.5" data-testid="copies-badge"
               title={`The same video is in ${e.copies.length + 1} places:\n${[e.path, ...e.copies].join('\n')}`}>{e.copies.length + 1} copies</span> : null}
             {e.hidden && <span className="absolute right-1 top-1 rounded bg-black/65 text-white text-[10px] px-1.5 py-0.5 flex items-center gap-1" data-testid="hidden-badge"
@@ -160,6 +164,7 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
           <div className="flex-1 min-w-0 truncate">{e.name}{showFolder && <span className="text-muted text-xs ml-2">{showFolder(e)}</span>}
             {e.taggedFrom && <span className="text-muted text-xs ml-2">group photo, kept in “{e.taggedFrom}”</span>}
             {e.alsoIn?.length ? <span className="text-muted text-xs ml-2">group photo, also in {alsoText(e.alsoIn)}</span> : null}
+            {e.kind === 'video' && P.isWatched(e.path) ? <span className="text-muted text-xs ml-2" data-testid="watched-badge">✓ Watched</span> : null}
             {e.copies?.length ? <span className="text-muted text-xs ml-2" data-testid="copies-badge">{e.copies.length + 1} copies</span> : null}</div>
           <div className="w-16 text-xs text-muted">{e.kind === 'folder' ? 'Folder' : ext(e.name).toUpperCase()}</div>
           <div className="w-20 text-xs text-muted text-right">{e.kind === 'folder' ? '' : fmtBytes(e.size)}</div>
@@ -188,13 +193,14 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
   );
 }
 
-function Thumb({ entry, info, px, small, offline }: { entry: MediaEntry; info?: MediaInfo; px: number; small?: boolean; offline?: boolean }) {
+function Thumb({ entry, info, px, h, small, offline }: { entry: MediaEntry; info?: MediaInfo; px: number; h?: number; small?: boolean; offline?: boolean }) {
+  const ht = h ?? px;
   if (entry.kind === 'folder') {
-    return <div className="flex items-center justify-center text-accent" style={{ width: px, height: px }}><Icon name="folder" size={small ? 18 : px * 0.55} /></div>;
+    return <div className="flex items-center justify-center text-accent" style={{ width: px, height: ht }}><Icon name="folder" size={small ? 18 : Math.min(px, ht) * 0.55} /></div>;
   }
   const raw = RAW_EXTENSIONS.includes(ext(entry.name));
   return (
-    <div className={`relative rounded-lg overflow-hidden bg-panel-2 flex items-center justify-center ${offline ? 'opacity-40' : ''}`} style={{ width: px, height: px }}>
+    <div className={`relative rounded-lg overflow-hidden ${ht !== px && info?.thumb ? 'bg-black' : 'bg-panel-2'} flex items-center justify-center ${offline ? 'opacity-40' : ''}`} style={{ width: px, height: ht }}>
       {info?.thumb ? (
         <img src={info.thumb} alt="" className="max-w-full max-h-full object-contain" draggable={false} loading="lazy" />
       ) : (

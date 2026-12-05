@@ -177,7 +177,10 @@ export function Upscale({ settings, onSettings, allow4k, cpuMode, initialPaths, 
     return (
       <div className="h-full overflow-auto p-8">
         <div className="max-w-3xl mx-auto space-y-4">
-          <h1 className="text-2xl font-semibold">Upscale images</h1>
+          <div>
+            <h1 className="text-2xl font-semibold">Upscale images</h1>
+            <p className="text-muted mt-1">Make small or blurry pictures bigger and sharper. The originals are kept; everything runs on this computer.</p>
+          </div>
           {error && <Notice tone="danger">{error}</Notice>}
           {loading ? <div className="rounded-2xl border border-line bg-panel p-16 text-center text-muted">{loading}</div> : <DropZone onPaths={load} />}
         </div>

@@ -68,7 +68,7 @@ export default async function run(win, app) {
     const after = await tabs();
     const card = await js(`document.querySelector('[data-testid=lite-card]').innerText`);
     await shot('02-lite-on');
-    const gone = ['Wallpaper recommended', 'Video editor', 'Upscale', 'Image Generator', 'Sort by person', 'Tidy up'];
+    const gone = ['Wallpapers', 'Video editor', 'Upscale', 'Image Generator', 'Sort by person', 'Tidy up'];
     check('Home: the Light mode switch hides the tabs not kept; browsing, playing and Attic stay', gone.every(t => before.includes(t) && !after.includes(t)) && ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Settings'].every(t => after.includes(t)),
       `${after.join(', ')} · ${card.replace(/\n/g, ' ')}`);
     check('Home: the upscale and sort drop areas and Tidy up are hidden too', !(await text()).includes('Upscale images') && !(await text()).includes('Find duplicates & blurry photos'));

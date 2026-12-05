@@ -37,7 +37,7 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
   const videos = useMemo(() => items.map((e, i) => ({ e, i })).filter(x => x.e.kind === 'video'), [items]);
   const list = useRef<HTMLDivElement>(null);
   P.usePositions();
-  useEffect(() => { P.want(videos.map(v => v.e.path)); }, [videos]);
+  useEffect(() => { P.want(videos.map(v => v.e.path)); void P.loadWatched(); }, [videos]);
 
   // Thumbnails and lengths for Up next (the folder's may not all be made yet).
   useEffect(() => {
@@ -96,7 +96,7 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
               </div>
               <div className="min-w-0 py-0.5">
                 <div className={`text-sm leading-snug line-clamp-2 break-words ${now ? 'text-accent font-medium' : ''}`}>{e.name}</div>
-                <div className="text-xs text-muted mt-0.5">{fmtBytes(e.size)}{inf?.width ? ` · ${Math.min(inf.width, inf.height ?? inf.width)}p` : ''}</div>
+                <div className="text-xs text-muted mt-0.5">{fmtBytes(e.size)}{inf?.width ? ` · ${Math.min(inf.width, inf.height ?? inf.width)}p` : ''}{P.isWatched(e.path) ? ' · ✓ Watched' : ''}</div>
                 {stars > 0 && <Stars value={stars} size={11} />}
               </div>
             </button>

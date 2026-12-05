@@ -130,7 +130,7 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
             <div className="rounded-full p-3 bg-accent-soft text-accent"><Icon name="people" size={24} /></div>
             <div className="flex-1 min-w-0">
               <div className="font-semibold">{folder ? base(folder) : 'Choose a folder of photos'}</div>
-              <div className="text-sm text-muted truncate selectable">{folder ?? 'PixHaven makes one folder per person. You review everything before any file moves.'}</div>
+              <div className={`text-sm text-muted selectable ${folder ? 'truncate' : ''}`}>{folder ?? 'PixHaven makes one folder per person. You review everything before any file moves.'}</div>
             </div>
             <Button onClick={async () => { const f = await api.openFolder('Choose a folder of photos to sort'); if (f) choose(f); }}>
               <Icon name="folder" size={16} />{folder ? 'Change…' : 'Choose folder…'}

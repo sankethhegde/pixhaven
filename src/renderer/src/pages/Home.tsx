@@ -65,7 +65,7 @@ export function Home({ settings, onSettings, onUpscale, onSort, onTidy, onLibrar
           </section>}
         </div>}
         <section className="space-y-3">
-          <div className="flex items-center gap-2 font-semibold"><Icon name="library" size={18} className="text-accent" />Browse my media</div>
+          <div className="flex items-center gap-2 font-semibold"><Icon name="library" size={18} className="text-accent" />Browse</div>
           <ToolCard icon="library" title="Browse my media" text="Every drive and folder, showing only photos and videos (phone HEIC, camera RAW, MP4, MKV, AVI…) with thumbnails." onClick={onLibrary} />
           <RecentVideos onPlay={onPlay} />
         </section>
@@ -83,7 +83,7 @@ export function Home({ settings, onSettings, onUpscale, onSort, onTidy, onLibrar
 
 function ToolCard({ icon, title, text, onClick }: { icon: string; title: string; text: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex items-start gap-4 rounded-2xl border border-line bg-panel p-5 text-left hover:border-accent transition">
+    <button onClick={onClick} className="w-full flex items-start gap-4 rounded-2xl border border-line bg-panel p-5 text-left hover:border-accent hover:bg-panel-2/40 transition">
       <div className="rounded-full p-2.5 bg-accent-soft text-accent"><Icon name={icon} size={20} /></div>
       <div>
         <div className="font-semibold">{title}</div>

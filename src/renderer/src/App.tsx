@@ -98,7 +98,7 @@ export default function App() {
     { id: 'photos', label: 'Photos', icon: 'image' },
     { id: 'videos', label: 'Videos', icon: 'video' },
     { id: 'attic', label: 'Attic', icon: 'attic' },
-    { id: 'wallpaper', label: 'Wallpaper recommended', icon: 'grid' },
+    { id: 'wallpaper', label: 'Wallpapers', icon: 'grid' },
     { id: 'editor', label: 'Video editor', icon: 'video' },
     { id: 'upscale', label: 'Upscale', icon: 'sparkle' },
     { id: 'generator', label: 'Image Generator', icon: 'wand' },
@@ -128,8 +128,8 @@ export default function App() {
           <span className="font-semibold text-base tracking-tight">PixHaven</span>
         </div>
         {nav.map(n => (
-          <button key={n.id} onClick={() => setPage(n.id)} aria-current={page === n.id ? 'page' : undefined}
-            className={`flex items-center gap-2.5 h-9 px-2.5 rounded-lg text-sm font-medium transition
+          <button key={n.id} onClick={() => setPage(n.id)} aria-current={page === n.id ? 'page' : undefined} title={n.id === 'wallpaper' ? 'Wallpaper recommended' : undefined}
+            className={`flex items-center gap-2.5 h-9 px-2.5 rounded-lg text-sm font-medium text-left whitespace-nowrap transition
               ${page === n.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-fg hover:bg-panel-2'}`}>
             <Icon name={n.icon} size={17} />{n.label}
           </button>

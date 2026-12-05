@@ -301,3 +301,26 @@ test('1.1.3: code projects (folders with .git) are left out: their test videos a
   assert.deepEqual(ix.query({ kind: 'video' }).items.map(e => e.name), ['holiday.mp4']);
   ix.close();
 });
+
+test('1.1.4: watched = played to the end; a rewatch counts as not watched once a quarter of it is seen again', () => {
+  const s = new TagStore(path.join(tmp, 'watched.db'));
+  const v = 'C:\Videos\film.mp4';
+  const w = () => s.positions([v])[v]?.watched ?? false;
+  s.savePosition(v, 30, 100);
+  assert.equal(w(), false, 'a third of the way: not watched');
+  s.savePosition(v, 100, 100);                       // the player saves the end as the full length
+  assert.equal(w(), true, 'played to the end: watched');
+  assert.deepEqual(s.watchedPaths(), [v]);
+  s.savePosition(v, 10, 100);
+  assert.equal(w(), true, 'started again: still watched below a quarter');
+  s.savePosition(v, 25, 100);
+  assert.equal(w(), false, 'a quarter into the rewatch: not watched any more');
+  assert.deepEqual(s.watchedPaths(), []);
+  s.savePosition(v, 100, 100);
+  assert.equal(w(), true, 'finished again: watched again');
+  s.setWatched(v, false, 100);
+  assert.equal(w(), false, 'marked as not watched by hand');
+  s.setWatched('C:\Videos\never.mp4', true, 50);
+  assert.ok(s.watchedPaths().includes('C:\Videos\never.mp4'), 'a video never played can be marked as watched');
+  s.close();
+});
