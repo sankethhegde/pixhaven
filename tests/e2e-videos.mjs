@@ -70,7 +70,7 @@ export default async function run(win, app) {
     await makeFixture();
     for (const w of await js('window.clearup.watch.list()')) await js(`window.clearup.watch.remove(${JSON.stringify(w.path)})`);
     await js(`localStorage.removeItem('videos.order'); localStorage.removeItem('player.tags')`);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     // ---- Videos tab: empty, then a folder added ----
     await nav('Videos');

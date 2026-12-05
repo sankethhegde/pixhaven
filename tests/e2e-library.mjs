@@ -58,10 +58,10 @@ export default async function run(win, app) {
     const mediaFiles = await makeMediaFolder(ROOT);
     await setLib({ view: 'grid', size: 's', type: 'all', sortBy: 'name', sortDesc: false, showSystem: false, lastDir: null });
     await js(`window.clearup.lib.clearCache()`);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     // ---- Home → Library, drives (LIB-01) ----
-    await click('Browse my media', false);
+    await click('Open Library', false);
     await waitFor(async () => /quick access/i.test(await text()));
     await waitFor(WIN ? '(C:)' : 'Computer (/)', 15000);
     check('drives listed', (await text()).includes(WIN ? '(C:)' : 'Computer (/)'));

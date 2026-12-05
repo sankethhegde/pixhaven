@@ -318,6 +318,11 @@ export class MediaIndex {
     return { items: o.limit ? rows.slice(0, o.limit) : rows, total };
   }
 
+  /** 1.2.0 Home dashboard: how many photos and videos, and their size. */
+  totals(): { kind: string; n: number; bytes: number }[] {
+    return this.db.prepare('SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM files GROUP BY kind').all() as unknown as { kind: string; n: number; bytes: number }[];
+  }
+
   /** Indexed files of this size (to find where a labelled file went). */
   bySize(size: number): FileRef[] {
     return this.db.prepare('SELECT path, size, mtime FROM files WHERE size = ?').all(size) as unknown as FileRef[];

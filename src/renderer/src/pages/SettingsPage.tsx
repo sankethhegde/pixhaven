@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { DescribeStatus, GenStatus, GpuStatus, ModelDownload, ModelId, Settings, Theme, UpdateStatus } from '@shared/types';
 import { api, errorText, fmtBytes } from '../api';
 import { Button, Icon, Notice, Segmented, Toggle } from '../components/ui';
+import { BackgroundPicker } from '../components/BackgroundPicker';
 import { LabelsSettings } from '../components/LabelsSettings';
 import { ShortcutsSettings, WatchedSettings } from '../components/WatchedSettings';
 import { LITE_FEATURES } from '@shared/types';
@@ -56,16 +57,25 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
   return (
     <div className="h-full overflow-auto p-8">
       <div className="max-w-2xl mx-auto space-y-6">
-        <h1 className="text-2xl font-semibold">Settings</h1>
+        <h1 className="text-[28px] font-bold">Settings</h1>
 
-        {/* 1.1.2 Light mode */}
-        <Card title="Light mode">
+        <Card title="Appearance">
+          <Row label="Theme">
+            <Segmented<Theme> label="Theme" value={settings.theme} onChange={theme => set({ theme })}
+              options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
+          </Row>
+          {/* 1.2.0: a picture behind the whole app */}
+          <BackgroundPicker settings={settings} />
+        </Card>
+
+        {/* 1.1.2 Saver mode (called Light mode until 1.2.0) */}
+        <Card title="Saver mode">
           <div className="flex items-center gap-3" data-testid="lite-settings">
             <div className="flex-1 text-sm text-muted">On: only browsing, playing and the features ticked below run. The rest is switched off (its tab is hidden and nothing of it runs in the background). Also on Home.</div>
-            <Toggle checked={!!settings.lite?.on} onChange={on => void set({ lite: { ...(settings.lite ?? { keep: [] }), on } })} label="Light mode" />
+            <Toggle checked={!!settings.lite?.on} onChange={on => void set({ lite: { ...(settings.lite ?? { keep: [] }), on } })} label="Saver mode" />
           </div>
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted">Keep these in Light mode</div>
+            <div className="text-sm font-semibold text-muted">Keep these in Saver mode</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
             {LITE_FEATURES.map(f => {
               const keep = settings.lite?.keep ?? [];
@@ -226,12 +236,6 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
 
         <ShortcutsSettings />
 
-        <Card title="Appearance">
-          <Row label="Theme">
-            <Segmented<Theme> label="Theme" value={settings.theme} onChange={theme => set({ theme })}
-              options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
-          </Row>
-        </Card>
 
         <Card title="Updates">
           <Row label={`Version ${version}`} hint={

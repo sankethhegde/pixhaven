@@ -47,7 +47,7 @@ export default async function run(win, app) {
     for (const w of await js('window.clearup.watch.list()')) await js(`window.clearup.watch.remove(${JSON.stringify(w.path)})`);
     await setLite({ on: false, keep: ['watch', 'updates', 'attic'] });
     await js('location.reload()');
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     // ---- the background note: paused by you, then resumed ----
     await js('window.clearup.watch.pauseUser(true)');

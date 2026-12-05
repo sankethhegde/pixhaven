@@ -196,7 +196,7 @@ export function VideoEditor({ active, incoming, onConsumed }: Props) {
             <Button className="!h-8 shrink-0" variant={isWallpaper(o) ? 'secondary' : 'primary'} disabled={!!job || isWallpaper(o)}
               onClick={() => { setFit(false); setO({ ...o, ...WALLPAPER }); }}>{isWallpaper(o) ? <><Icon name="check" size={14} />Using these settings</> : 'Use live wallpaper settings'}</Button>
           </div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted">Convert to</div>
+          <div className="text-xs font-semibold text-muted">Convert to</div>
           <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }} role="radiogroup" aria-label="Convert to">
             {TARGETS.map(t => {
               const c = caps?.targets[t.id];
@@ -205,7 +205,7 @@ export function VideoEditor({ active, incoming, onConsumed }: Props) {
                 <button key={t.id} role="radio" aria-checked={o.target === t.id} disabled={off || !!job} title={c?.why}
                   onClick={() => setO({ ...o, target: t.id })} data-conv-target={t.id}
                   className={`text-left rounded-xl border p-3 transition ${o.target === t.id ? 'border-accent bg-accent-soft' : 'border-line hover:bg-panel-2'} disabled:opacity-40 disabled:cursor-not-allowed`}>
-                  <div className="flex items-center gap-2 text-sm font-medium">{t.title}<span className="ml-auto text-[10px] uppercase tracking-wide text-muted">{t.group}</span></div>
+                  <div className="flex items-center gap-2 text-sm font-medium">{t.title}<span className="ml-auto text-[10px] text-muted">{t.group}</span></div>
                   <div className="text-xs text-muted mt-0.5">{off ? c?.why : t.hint}</div>
                   {t.id === 'mp4-h264' && <div className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-accent text-accent-fg text-[10px] font-semibold px-2 h-5" data-testid="best-for-wallpaper">★ Best for nightOwl live wallpaper</div>}
                   {t.id === 'mp4-hevc' && <div className="mt-1.5 text-[11px] text-warn">Not for nightOwl wallpapers (needs HEVC Video Extensions)</div>}

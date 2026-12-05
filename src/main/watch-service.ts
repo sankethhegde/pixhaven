@@ -395,3 +395,5 @@ export function query(q: WatchQuery): WatchResult {
 
 /** 1.1.0 Duplicate videos: every video in the watched folders. */
 export const allVideos = (): MediaEntry[] => idx().query({ kind: 'video' }).items;
+/** 1.2.0 Home dashboard. */
+export const totals = () => idx().totals();

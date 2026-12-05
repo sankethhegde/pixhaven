@@ -92,7 +92,7 @@ export default async function run(win, app) {
     const ip = lanIp();
     await js(`localStorage.clear()`);
     await js('window.clearup.attic.forget()');
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     // ---- not connected: "Move to Attic" is grey ----
     await js(`window.__clearupLibrary(${JSON.stringify(LOCAL)})`);

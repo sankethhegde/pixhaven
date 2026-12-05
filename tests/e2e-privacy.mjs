@@ -48,7 +48,7 @@ export default async function run(win, app) {
     win.webContents.setBackgroundThrottling(false);
     fs.mkdirSync(OUT, { recursive: true });
     await makeFiles();
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     await open(ROOT);
     await waitFor('beach.jpg');
     check('no lock button before a password exists', !(await js(`!!document.querySelector('[data-testid=lock-button]')`)));

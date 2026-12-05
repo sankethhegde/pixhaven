@@ -60,7 +60,7 @@ export default async function run(win, app) {
     const files = await makePlayerFolder(ROOT);
     const videos = files.filter(f => /\.(mp4|m4v|mkv|avi|mov|wmv|flv|webm|3gp|mpg|ts|mts|m2ts|vob|ogv)$/.test(f));
     await js(`(async () => { const s = await window.clearup.getSettings(); await window.clearup.setSettings({ library: { ...s.library, type: 'video', sortBy: 'name', sortDesc: false } }); })()`);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     await js(`window.__clearupLibrary(${JSON.stringify(ROOT)})`);
     await waitFor(async () => (await js(`document.querySelectorAll('[role=option]').length`)) > 5);
 

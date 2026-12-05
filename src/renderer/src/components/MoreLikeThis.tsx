@@ -149,19 +149,19 @@ export function MoreLikeThis({ items, index, infos, onIndex, onClose, faded, onW
       <div className="overflow-y-auto min-h-0 px-2 pb-3 space-y-3">
         {people && samePeople.length > 0 && (
           <section data-testid="more-people">
-            <div className="px-2 pb-1 text-[11px] uppercase tracking-wide text-white/50">Same people · {people.names.join(', ')}</div>
+            <div className="px-2 pb-1 text-[11px] text-white/50">Same people · {people.names.join(', ')}</div>
             {samePeople.map(h => row(h, 'people'))}
           </section>
         )}
         {sameLabels.length > 0 && (
           <section data-testid="more-labels">
-            <div className="px-2 pb-1 text-[11px] uppercase tracking-wide text-white/50">Same labels</div>
+            <div className="px-2 pb-1 text-[11px] text-white/50">Same labels</div>
             {sameLabels.map(h => row(h, 'label'))}
           </section>
         )}
         {names.length > 0 && (
           <section data-testid="more-names">
-            <div className="px-2 pb-1 text-[11px] uppercase tracking-wide text-white/50">Similar names</div>
+            <div className="px-2 pb-1 text-[11px] text-white/50">Similar names</div>
             {names.map(h => row(h, 'name'))}
           </section>
         )}

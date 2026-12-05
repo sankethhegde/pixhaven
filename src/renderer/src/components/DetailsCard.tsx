@@ -166,7 +166,7 @@ function TagSection({ items }: { items: MediaEntry[] }) {
   if (!taggable.length) return null;
   return (
     <div className="border-t border-line pt-3" data-testid="details-tags">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Stars & labels{taggable.length > 1 ? ` · ${taggable.length} items` : ''}</div>
+      <div className="text-xs font-semibold text-muted mb-2">Stars & labels{taggable.length > 1 ? ` · ${taggable.length} items` : ''}</div>
       <TagEditor items={taggable} />
     </div>
   );

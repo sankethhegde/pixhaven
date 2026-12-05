@@ -289,7 +289,7 @@ export function EditPanel({ source, caps, onClose }: Props) {
 }
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="rounded-xl border border-line bg-panel p-3 space-y-2"><div className="text-xs font-semibold uppercase tracking-wide text-muted">{title}</div>{children}</section>;
+  return <section className="rounded-xl border border-line bg-panel p-3 space-y-2"><div className="text-xs font-semibold text-muted">{title}</div>{children}</section>;
 }
 function Chip({ children, onRemove }: { children: ReactNode; onRemove: () => void }) {
   return <span className="inline-flex items-center gap-1 rounded-full bg-panel-2 border border-line px-2 py-0.5 text-fg">{children}<button onClick={onRemove} aria-label="Remove"><Icon name="x" size={11} /></button></span>;

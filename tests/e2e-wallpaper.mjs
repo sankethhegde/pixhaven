@@ -45,7 +45,7 @@ export default async function run(win, app) {
     win.setSize(1280, 860);
     win.webContents.setBackgroundThrottling(false);
     fs.mkdirSync(OUT, { recursive: true });
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     const [scr] = await js('window.clearup.wall.screens()');
     const W = scr.width, H = scr.height;
     console.log('screen', JSON.stringify(scr));

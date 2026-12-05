@@ -225,13 +225,13 @@ export function Videos({ active }: { active: boolean }) {
         </div>
       </div>
       <div className="flex items-center gap-3 px-5 h-12 border-b border-line shrink-0 flex-wrap">
-        <span className="text-xs font-medium uppercase tracking-wide text-muted">Where</span>
+        <span className="text-xs font-medium text-muted">Where</span>
         <Segmented label="Where" value={source} onChange={setSource} options={[
           { value: 'all', label: `All` }, { value: 'pc', label: `This PC (${counts.pc})` },
           { value: 'external', label: `External drives (${counts.external})` }, ...(counts.network ? [{ value: 'network' as const, label: `Network (${counts.network})` }] : []),
           ...(attic.state === 'connected' ? [{ value: 'attic' as const, label: `Attic (${counts.attic})` }] : []),
         ]} />
-        <span className="text-xs font-medium uppercase tracking-wide text-muted ml-1">Show</span>
+        <span className="text-xs font-medium text-muted ml-1">Show</span>
         <Segmented label="Watched" value={seen} onChange={setSeen} options={[
           { value: 'all', label: 'All' }, { value: 'unwatched', label: `Unwatched (${(here.length - watchedN).toLocaleString()})` }, { value: 'watched', label: `Watched (${watchedN.toLocaleString()})` },
         ]} />

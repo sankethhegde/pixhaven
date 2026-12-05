@@ -82,7 +82,8 @@ export interface Settings {
   tidy: TidySettings;
   library: LibrarySettings;
   generator: GeneratorSettings;
-  lite: LiteSettings;        // 1.1.2 Light mode
+  lite: LiteSettings;        // 1.1.2 Light mode (called Saver mode on screen since 1.2.0)
+  background: AppBackground; // 1.2.0: a picture behind the whole app
   version: number;           // settings format (migrations in settings.ts)
 }
 
@@ -610,3 +611,15 @@ export const LITE_FEATURES: { id: LiteFeature; label: string; note: string }[] =
 ];
 /** Is this feature switched off by Light mode? */
 export const liteOff = (s: Pick<Settings, 'lite'> | null | undefined, f: LiteFeature): boolean => !!s?.lite?.on && !s.lite.keep.includes(f);
+
+// ---------------- 1.2.0: app background and the Home dashboard ----------------
+/** A picture shown behind the whole app, blurred and darkened so text stays readable. */
+export interface AppBackground { path: string | null; blur: number; dim: number }   // blur 0–40 px, dim 0–90 %
+export type StatKey = 'upscaled' | 'generated' | 'converted' | 'sorted' | 'tidied' | 'dupesRemoved' | 'wallpapers';
+export interface Dashboard {
+  time: { today: number; week: number; all: number; days: { day: string; seconds: number }[] };   // seconds; days = last 7, oldest first
+  counts: Record<StatKey, number>;
+  since: number | null;   // when counting started (ms)
+  library: { photos: number; videos: number; bytes: number; people: number; watched: number; drives: number };
+  labels: { name: string; count: number; color: string | null }[];   // most used first; hidden labels left out
+}

@@ -56,7 +56,10 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
     const chips = (t?.labels ?? []).map(label).filter(Boolean);
     return (
       <div className="flex items-center gap-1 min-w-0" data-tags={e.name}>
-        <Stars value={t?.stars ?? 0} size={small ? 11 : 12} onChange={n => void T.setStars([T.ref(e)], n)} label={`Stars for ${e.name}`} />
+        {/* 1.2.0: in the grid, empty stars show only under the mouse or on a selected tile (less clutter) */}
+        <span className={small && !(t?.stars) ? 'opacity-0 group-hover:opacity-100 group-aria-selected:opacity-100 focus-within:opacity-100 transition-opacity' : ''}>
+          <Stars value={t?.stars ?? 0} size={small ? 11 : 12} onChange={n => void T.setStars([T.ref(e)], n)} label={`Stars for ${e.name}`} />
+        </span>
         {chips.slice(0, max).map(l => <LabelChip key={l!.id} label={l!} small />)}
         {chips.length > max && <span className="text-[10px] text-muted">+{chips.length - max}</span>}
       </div>
@@ -132,7 +135,7 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
     if (view === 'grid') {
       const r = Math.floor(i / cols), c = i % cols;
       cells.push(
-        <div key={e.path} {...common} className={`absolute rounded-xl p-1.5 cursor-default ${sel ? 'bg-accent-soft ring-2 ring-accent' : 'hover:bg-panel-2'} ${foc ? 'outline-2 outline-dashed outline-offset-2 outline-accent' : ''}`}
+        <div key={e.path} {...common} className={`group absolute rounded-xl p-1.5 cursor-default ${sel ? 'bg-accent-soft ring-2 ring-accent' : 'hover:bg-panel-2'} ${foc ? 'outline-2 outline-dashed outline-offset-2 outline-accent' : ''}`}
           style={{ left: left + c * (tile + GAP), top: 8 + r * rowH, width: tile, height: thumbH + 12 + LABEL }}>
           <div className="relative" {...(e.kind === 'video' && !(e as { offline?: boolean }).offline && !lite.off('hover') ? { onMouseEnter: () => hoverOn(e.path), onMouseLeave: hoverOff } : {})}>
             <Thumb entry={e} info={info} px={thumbW} h={thumbH} offline={(e as { offline?: boolean }).offline} />
@@ -180,7 +183,7 @@ export function MediaGrid({ items, infos, view, size, selected, showFolder, onVi
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       {view === 'list' && (
-        <div className="flex items-center gap-3 px-3 h-8 text-[11px] font-semibold uppercase tracking-wide text-muted border-b border-line shrink-0 pr-5">
+        <div className="flex items-center gap-3 px-3 h-8 text-[11px] font-semibold text-muted border-b border-line shrink-0 pr-5">
           <div className="w-7" /><div className="flex-1">Name</div><div className="w-16">Type</div><div className="w-20 text-right">Size</div>
           <div className="w-40">Date modified</div><div className="w-16 text-right">Length</div><div className="w-24 text-right">Resolution</div><div className="w-52">Stars · labels</div>
         </div>

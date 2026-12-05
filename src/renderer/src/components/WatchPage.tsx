@@ -120,7 +120,7 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
         <Button className="!h-8" variant="ghost" onClick={() => void api.copyText(item.path)}><Icon name="copy" size={14} />Copy path</Button>
       </div>
       <div className="rounded-xl border border-line bg-panel p-3" data-testid="watch-tags" aria-label="Labels and stars panel">
-        <div className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Stars & labels</div>
+        <div className="text-xs font-semibold text-muted mb-2">Stars & labels</div>
         <TagEditor items={[item]} />
       </div>
     </div>

@@ -99,7 +99,7 @@ export default async function run(win, app) {
     const signedIn = await js("window.clearup.attic.signIn('master', 'master-pass', true)");   // files already on the server are the master's
     await waitFor(async () => (await js('window.clearup.attic.videos(true)')).length === 1, 20000);
     check('Attic is connected, with one video on it', signedIn.state === 'connected', signedIn.state);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     await js(`window.clearup.watch.add(${JSON.stringify(V)})`);
     await waitFor(async () => (await js(`window.clearup.watch.query({ text: '', type: 'video', filter: { labels: [], mode: 'any', minStars: 0 }, root: null, limit: 100 })`)).items.length === 9, 30000);
     // A label and stars on a copy that will be moved: they must end up on the copy kept.

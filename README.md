@@ -253,6 +253,21 @@ phase0/              proof of concept + PHASE0-RESULTS.md
 - **Live wallpapers for nightOwl (Video editor, 1.0.5):** a tip says which format to use: MP4 (H.264), sound off,
   1080p (WebM VP9 second; HEVC needs Microsoft's HEVC Video Extensions, so a wallpaper may stay blank). "Use live
   wallpaper settings" sets that in one click; H.264 carries a "Best for nightOwl live wallpaper" badge.
+- **New look, "Lumen" (1.2.0):** deep indigo dark theme (and a matching light one) with one violet accent, Manrope
+  (bundled, `@fontsource-variable/manrope`), quiet scrollbars, no all-caps labels. The sidebar is a narrow rail of icons
+  with their names under them, grouped Browse / Create / Organise; Saver mode, background work, the job queue, hidden
+  items and the GPU sit at its foot as small items (details in their tooltips). Empty stars under grid tiles show only
+  under the mouse or on a selected tile.
+- **Home dashboard (1.2.0):** time in PixHaven (today as a ring, the last 7 days, this week, all time), the library
+  (photos, videos, people, storage, watched / not watched), what was done (upscaled, generated, videos made, sorted by
+  person, tidied up, wallpapers; counted from 1.2.0 on), Recently played and the most used labels (hidden labels left
+  out). Time counts only while the window is in front and the computer in use (2 minutes without input = away);
+  everything is kept in `<userData>/stats.json` (`main/stats.ts`, IPC `stats:dashboard`).
+- **App background (1.2.0):** any JPG / PNG / WEBP / GIF / BMP as a picture behind the whole app, blurred and darkened
+  (Settings → Appearance: Blur, Darken, Remove; Home → Appearance; "Use as background" in the photo viewer). With one
+  set the panels turn see-through (`html[data-bg]`). Settings `background { path, blur, dim }`.
+- **Saver mode (1.2.0):** "Light mode" is now called Saver mode on screen (it was easy to mix up with the Light theme);
+  the setting is still `lite`.
 - **Build fix (1.1.5):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
   and the "n9.0-latest" name were gone, so the first 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
   newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with

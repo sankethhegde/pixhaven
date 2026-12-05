@@ -484,7 +484,7 @@ function Menu({ open, onToggle, label, title, children }: { open: boolean; onTog
       <button className="h-9 px-2.5 rounded-lg hover:bg-white/15 text-sm font-medium" onClick={e => { e.stopPropagation(); onToggle(); }} aria-expanded={open} aria-label={title} title={title}>{label}</button>
       {open && (
         <div className="absolute bottom-11 right-0 min-w-44 max-h-72 overflow-y-auto rounded-xl bg-[#1b1d22] border border-white/10 shadow-2xl py-1" role="menu" onClick={e => e.stopPropagation()}>
-          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-white/50">{title}</div>
+          <div className="px-3 py-1 text-[11px] text-white/50">{title}</div>
           {children}
         </div>
       )}

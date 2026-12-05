@@ -87,7 +87,7 @@ export default async function run(win, app) {
     win.setAlwaysOnTop(true);
     win.webContents.setBackgroundThrottling(false);
     await js(`(async () => { const s = await window.clearup.getSettings(); await window.clearup.setSettings({ library: { ...s.library, view: 'grid', size: 'm', type: 'all', sortBy: 'name', sortDesc: false } }); })()`);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     if (STEP === 'tag') {
       makeVideos();

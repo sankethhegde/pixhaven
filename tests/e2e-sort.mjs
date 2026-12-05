@@ -87,7 +87,7 @@ export default async function run(win, app) {
     let before = snapshot(ROOT);
     let upscaled = null;   // the photo upscaled in place: compared with itself after the upscale, not the original
     const total = Object.keys(before).length;
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     await js('window.clearup.sort.deleteData()');           // start from a clean face database
     await js(`window.__clearupSort(${JSON.stringify(ROOT)})`);

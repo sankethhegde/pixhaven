@@ -274,7 +274,7 @@ export function Photos({ active, onUpscale, onSort, onDescribe, onSimilar }: Pro
           {error && <Notice tone="danger">{error}</Notice>}
           {known.length > 0 ? (
             <div className="space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted">Sorted before</div>
+              <div className="text-xs font-semibold text-muted">Sorted before</div>
               <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
                 {known.map(k => (
                   <button key={k.path} onClick={() => void openRoot(k.path)} data-known={k.path}

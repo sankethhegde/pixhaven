@@ -85,7 +85,7 @@ export default async function run(win, app) {
     win.setAlwaysOnTop(true);                 // an occluded window stops repainting → stale screenshots
     win.webContents.setBackgroundThrottling(false);
     await makeFixtures();
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     await shot('01-home');
 
     // ---- single image ----

@@ -45,7 +45,7 @@ export default async function run(win, app) {
     win.setAlwaysOnTop(true);
     win.webContents.setBackgroundThrottling(false);
     fs.mkdirSync(OUT, { recursive: true });
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     // Never the user's real Pictures folder.
     fs.rmSync(PICS, { recursive: true, force: true });
     const s = await js('window.clearup.getSettings()');

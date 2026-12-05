@@ -72,7 +72,7 @@ export default async function run(win, app) {
     fs.mkdirSync(OUT, { recursive: true });
     await makeFixtures();
     const before = snapshot(ROOT);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     // ---- Home theme switch (☀️ Light / 🌙 Dark) ----
     await click('🌙Dark', false).catch(() => click('Dark', false));

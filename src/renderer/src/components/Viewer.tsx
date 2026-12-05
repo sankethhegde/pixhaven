@@ -9,6 +9,7 @@ import { Button, Icon } from './ui';
 import { Stars, TagEditor } from './Tags';
 import { alsoText } from './MediaGrid';
 import * as T from '../tags';
+import { canBeBackground, setBackground } from '../background';
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
@@ -32,6 +33,7 @@ export function Viewer({ items, index, infos, onIndex, onClose, onUpscale, onSor
   const info = infos.get(item.path);
   const [pic, setPic] = useState<{ path: string; url: string; width: number; height: number; converted: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bgDone, setBgDone] = useState<string | null>(null);   // 1.2.0: 'Use as background' just done
   const [scale, setScale] = useState<number | null>(null);   // null = fit to window
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const stage = useRef<HTMLDivElement>(null);
@@ -155,6 +157,12 @@ export function Viewer({ items, index, infos, onIndex, onClose, onUpscale, onSor
           {item.kind === 'image' && onSimilar && (
             <Button onClick={() => onSimilar(item.path)} className="!bg-white/10 !border-white/10 !text-white hover:!bg-white/20" title="Make new pictures like this one in the Image Generator">
               <Icon name="copy" size={16} />Make similar
+            </Button>
+          )}
+          {item.kind === 'image' && canBeBackground(item.path) && (
+            <Button onClick={() => void setBackground({ path: item.path }).then(() => { setBgDone(item.path); setTimeout(() => setBgDone(null), 2500); })}
+              className="!bg-white/10 !border-white/10 !text-white hover:!bg-white/20" title="Show this picture behind PixHaven (blurred and darkened; change it in Settings)" data-testid="viewer-set-background">
+              <Icon name={bgDone === item.path ? 'check' : 'monitor'} size={16} />{bgDone === item.path ? 'App background set' : 'Use as background'}
             </Button>
           )}
           <Button onClick={() => onSort(dirOf(item.path))} className="!bg-white/10 !border-white/10 !text-white hover:!bg-white/20" title="Sort the photos in this folder by person">

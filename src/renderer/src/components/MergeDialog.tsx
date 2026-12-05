@@ -47,7 +47,7 @@ export function MergeDialog({ person, people, onDone, onClose }: Props) {
         {!plan && !error && <div className="text-sm text-muted py-6">Comparing {person.label}’s faces with everyone else in this folder…</div>}
         {plan && (
           <div className="flex-1 min-h-0 overflow-auto space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted">Matched by face</div>
+            <div className="text-xs font-semibold text-muted">Matched by face</div>
             {plan.targets.length === 0 && <div className="text-sm text-muted">No photo clearly looks like anyone else. Choose a person below to merge all of them there.</div>}
             {plan.targets.map(t => (
               <label key={t.personId} className="flex items-start gap-3 rounded-xl border border-line p-3 cursor-pointer hover:bg-panel-2" data-merge-target={t.label}>
@@ -65,7 +65,7 @@ export function MergeDialog({ person, people, onDone, onClose }: Props) {
             ))}
             {plan.unmatched.length > 0 && <div className="text-sm text-muted">{plural(plan.unmatched.length, 'photo')} had no clear match and stay with {person.label}.</div>}
 
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted pt-2">Or merge all {plural(plan.photos, 'photo')} into one person</div>
+            <div className="text-xs font-semibold text-muted pt-2">Or merge all {plural(plan.photos, 'photo')} into one person</div>
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a person" aria-label="Find a person"
               onKeyDown={e => { if (e.key === 'Escape') onClose(); e.stopPropagation(); }}
               className="w-full h-9 rounded-lg bg-panel-2 border border-line px-3 text-sm outline-none focus:border-accent" />

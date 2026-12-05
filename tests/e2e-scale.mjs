@@ -115,7 +115,7 @@ export default async function run(win, app) {
     win.setSize(1280, 900);
     win.webContents.setBackgroundThrottling(false);
     fs.mkdirSync(OUT, { recursive: true });
-    await waitFor('What would you like to do?', 60000);
+    await waitFor('Your library at a glance', 60000);
     await js('window.clearup.sort.deleteData()');
     await js('window.clearup.photos.folders()');
     const dbFile = path.join(app.getPath('userData'), 'facedata', 'faces.db');

@@ -52,7 +52,7 @@ export default async function run(win, app) {
     const pinger = (async () => { while (!stop) { const t = Date.now(); await js('window.clearup.watch.list()'); waits.push(Date.now() - t); await sleep(150); } })();
     // and opens tabs meanwhile
     const tabTimes = [];
-    for (const [label, ready] of [['Videos', "!!document.querySelector('[data-testid=videos-count]')"], ['Library', "!!document.querySelector('[data-tab-panel]')"], ['Photos', 'true'], ['Home', "document.body.innerText.includes('What would you like to do?')"], ['Videos', "/3 videos/.test(document.querySelector('[data-testid=videos-count]')?.innerText ?? '')"]]) {
+    for (const [label, ready] of [['Videos', "!!document.querySelector('[data-testid=videos-count]')"], ['Library', "!!document.querySelector('[data-tab-panel]')"], ['Photos', 'true'], ['Home', "document.body.innerText.includes('Your library at a glance')"], ['Videos', "/3 videos/.test(document.querySelector('[data-testid=videos-count]')?.innerText ?? '')"]]) {
       const t = Date.now();
       await nav(label);
       await waitFor(async () => js(ready), 10000);

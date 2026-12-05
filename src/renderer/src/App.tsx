@@ -1,5 +1,5 @@
 // App shell: sidebar navigation, job queue, GPU badge, battery banner, and the screens.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { GpuStatus, QueueItem, Settings } from '@shared/types';
 import { api, errorText } from './api';
 import { LockButton, PrivacyHost } from './components/Privacy';
@@ -19,11 +19,14 @@ import { ImageGenerator } from './pages/ImageGenerator';
 import { Icon, Notice } from './components/ui';
 import { BackgroundNote } from './components/BackgroundNote';
 import { setBattery, setLite } from './lite';
+import { SETTINGS_EVENT } from './background';
 import type { LiteFeature } from '@shared/types';
 import { liteOff } from '@shared/types';
 
 type Page = 'home' | 'library' | 'photos' | 'videos' | 'attic' | 'wallpaper' | 'editor' | 'generator' | 'upscale' | 'sort' | 'tidy' | 'settings';
 /** 1.1.2: tabs Light mode can switch off. */
+/** 1.2.0: the rail's groups (Home, Browse, Create, Organise, Settings), with a divider between them. */
+const GROUP: Record<Page, number> = { home: 0, library: 1, photos: 1, videos: 1, attic: 1, upscale: 2, generator: 2, editor: 2, wallpaper: 2, sort: 3, tidy: 3, settings: 4 };
 const PAGE_FEATURE: Partial<Record<Page, LiteFeature>> = { attic: 'attic', wallpaper: 'wallpaper', editor: 'editor', upscale: 'upscale', generator: 'generator', sort: 'sort', tidy: 'tidy' };
 
 export default function App() {
@@ -66,12 +69,18 @@ export default function App() {
       api.onPower(p => setOnBattery(p.onBattery)),
       api.onOpenSort(f => { setPendingSort(f); setPage('sort'); }),
     ];
+    // 1.2.0: the app background can be set from the photo viewer, far from here.
+    const onSettingsEvent = (e: Event) => setSettings((e as CustomEvent<Settings>).detail);
+    window.addEventListener(SETTINGS_EVENT, onSettingsEvent);
+    offs.push(() => window.removeEventListener(SETTINGS_EVENT, onSettingsEvent));
     return () => offs.forEach(o => o());
   }, []);
 
   // 1.1.2 Light mode: the player and thumbnails read it from here; a tab switched off is left for Home.
   useEffect(() => { setLite(settings); }, [settings]);
   useEffect(() => { setBattery(onBattery); }, [onBattery]);
+  // 1.2.0: with a background picture the panels turn see-through (styles.css, html[data-bg]).
+  useEffect(() => { if (settings?.background?.path) document.documentElement.dataset.bg = ''; else delete document.documentElement.dataset.bg; }, [settings?.background?.path]);
   useEffect(() => { const f = PAGE_FEATURE[page]; if (f && liteOff(settings, f)) setPage('home'); }, [settings, page]);
 
   // Lets automated end-to-end tests open files without the OS file dialog.
@@ -98,14 +107,14 @@ export default function App() {
     { id: 'photos', label: 'Photos', icon: 'image' },
     { id: 'videos', label: 'Videos', icon: 'video' },
     { id: 'attic', label: 'Attic', icon: 'attic' },
-    { id: 'wallpaper', label: 'Wallpapers', icon: 'grid' },
-    { id: 'editor', label: 'Video editor', icon: 'video' },
     { id: 'upscale', label: 'Upscale', icon: 'sparkle' },
     { id: 'generator', label: 'Image Generator', icon: 'wand' },
+    { id: 'editor', label: 'Video editor', icon: 'film' },
+    { id: 'wallpaper', label: 'Wallpapers', icon: 'monitor' },
     { id: 'sort', label: 'Sort by person', icon: 'people' },
     { id: 'tidy', label: 'Tidy up', icon: 'broom' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
-  ] as { id: Page; label: string; icon: string }[]).filter(n => !PAGE_FEATURE[n.id] || !liteOff(settings, PAGE_FEATURE[n.id]!));   // 1.1.2: Light mode hides what is off
+  ] as { id: Page; label: string; icon: string }[]).filter(n => !PAGE_FEATURE[n.id] || !liteOff(settings, PAGE_FEATURE[n.id]!));   // 1.1.2: Saver mode hides what is off
   const running = queue.find(q => q.state === 'running');
   if (page === 'library' && !libVisited) setLibVisited(true);
   if (page === 'photos' && !photosVisited) setPhotosVisited(true);
@@ -118,40 +127,44 @@ export default function App() {
   const sortFolder = (f: string) => { setPendingSort(f); setPage('sort'); };
   const describePicture = (p: string) => { setDescribeReq({ path: p, n: Date.now() }); setPage('generator'); };
   const similarPicture = (p: string) => { setSimilarReq({ path: p, n: Date.now() }); setPage('generator'); };
+  const bg = settings.background?.path ? settings.background : null;
   const cpuMode = settings.cpuOnly || (gpu !== null && !gpu.ok);
 
   return (
     <div className="h-full flex">
-      <nav className="w-[200px] shrink-0 bg-panel border-r border-line flex flex-col p-3 gap-1">
-        <div className="flex items-center gap-2 px-2 h-12 mb-2">
-          <img src="./icon.svg" alt="" className="h-7 w-7" />
-          <span className="font-semibold text-base tracking-tight">PixHaven</span>
+      {bg && (
+        <div className="app-bg" aria-hidden="true" data-testid="app-bg" style={{ ['--bg-blur' as string]: `${bg.blur}px`, ['--bg-dim' as string]: bg.dim / 100 }}>
+          <div style={{ backgroundImage: `url("clearup://img/${encodeURIComponent(bg.path!)}")` }} />
         </div>
-        {nav.map(n => (
-          <button key={n.id} onClick={() => setPage(n.id)} aria-current={page === n.id ? 'page' : undefined} title={n.id === 'wallpaper' ? 'Wallpaper recommended' : undefined}
-            className={`flex items-center gap-2.5 h-9 px-2.5 rounded-lg text-sm font-medium text-left whitespace-nowrap transition
-              ${page === n.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-fg hover:bg-panel-2'}`}>
-            <Icon name={n.icon} size={17} />{n.label}
-          </button>
+      )}
+      {/* 1.2.0 Lumen: a narrow rail, icons with their names under them, grouped Browse / Create / Organise. */}
+      <nav className="w-[92px] shrink-0 bg-[var(--rail)] backdrop-blur-xl border-r border-line flex flex-col items-center py-3 gap-0.5 relative z-20">
+        <img src="./icon.svg" alt="PixHaven" title="PixHaven" className="h-9 w-9 mt-1 mb-3" />
+        {nav.map((n, i) => (
+          <Fragment key={n.id}>
+            {i > 0 && GROUP[n.id] !== GROUP[nav[i - 1].id] && <div className="w-8 h-px bg-line my-1.5 shrink-0" aria-hidden="true" />}
+            <button onClick={() => setPage(n.id)} aria-current={page === n.id ? 'page' : undefined} title={n.id === 'wallpaper' ? 'Wallpaper recommended' : n.label}
+              className={`group w-[78px] flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10.5px] leading-[1.15] font-semibold text-center transition
+                ${page === n.id ? 'bg-accent-soft text-fg' : 'text-muted hover:text-fg hover:bg-panel-2'}`}>
+              <Icon name={n.icon} size={20} className={page === n.id ? 'text-accent' : ''} />{n.label}
+            </button>
+          </Fragment>
         ))}
-        <div className="mt-auto space-y-2 relative">
+        <div className="mt-auto pt-2 flex flex-col items-center gap-1 w-full">
           {settings.lite?.on && (
-            <button onClick={() => setPage('settings')} className="w-full text-left rounded-lg bg-accent-soft text-accent px-2.5 py-1.5 text-xs font-medium flex items-center gap-1.5" data-testid="lite-badge" title="Light mode is on: only what you chose runs (Settings)">
-              <Icon name="sparkle" size={13} />Light mode
+            <button onClick={() => setPage('settings')} className="w-[78px] rounded-xl bg-accent-soft text-accent px-1 py-1.5 text-[10.5px] font-semibold flex flex-col items-center gap-1" data-testid="lite-badge" title="Saver mode is on: only what you chose runs (Settings)">
+              <Icon name="leaf" size={16} />Saver mode
             </button>
           )}
           <BackgroundNote />
           {queue.length > 0 && (
-            <button onClick={() => setShowQueue(!showQueue)} className="w-full text-left rounded-lg border border-line px-2.5 py-2 hover:bg-panel-2" aria-expanded={showQueue}>
-              <div className="flex items-center gap-1.5 text-xs font-medium">
-                <span className="h-3 w-3 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-                <span className="truncate">{running?.label ?? 'Waiting…'}</span>
-              </div>
-              <div className="text-[11px] text-muted mt-0.5">{queue.length > 1 ? `${queue.length - 1} more waiting` : 'Job queue'}</div>
+            <button onClick={() => setShowQueue(!showQueue)} className="w-[78px] rounded-xl px-1 py-1.5 hover:bg-panel-2 flex flex-col items-center gap-1 text-[10.5px] font-semibold" aria-expanded={showQueue} title={running?.label ?? 'Job queue'}>
+              <span className="h-4 w-4 rounded-full border-2 border-accent border-t-transparent animate-spin" />
+              {queue.length === 1 ? '1 job' : `${queue.length} jobs`}
             </button>
           )}
           {showQueue && queue.length > 0 && (
-            <div className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-line bg-panel shadow-xl p-2 z-30" role="dialog" aria-label="Job queue">
+            <div className="absolute bottom-3 left-full ml-2 w-72 rounded-xl border border-line bg-panel shadow-2xl p-2 z-30" role="dialog" aria-label="Job queue">
               <div className="text-xs font-semibold text-muted px-2 py-1">Jobs run one after another</div>
               {queue.map((q, i) => (
                 <div key={q.id} className="flex items-center gap-2 px-2 h-9 text-sm">
@@ -240,13 +253,13 @@ export default function App() {
 
 function GpuBadge({ gpu, lowSpec, cpu, onClick }: { gpu: GpuStatus | null; lowSpec: boolean; cpu: boolean; onClick: () => void }) {
   const name = gpu?.vulkan[0] ?? gpu?.gpus[0]?.name;
+  const what = gpu === null ? 'Detecting graphics…' : cpu ? 'CPU mode (slower)' : (name ?? 'GPU');
   return (
-    <button onClick={onClick} className="w-full text-left rounded-lg border border-line px-2.5 py-2 hover:bg-panel-2" title="Graphics settings">
-      <div className="flex items-center gap-1.5 text-xs font-medium">
-        <span className={`h-2 w-2 rounded-full ${gpu === null ? 'bg-line' : cpu ? 'bg-warn' : 'bg-ok'}`} />
-        <span className="truncate">{gpu === null ? 'Detecting graphics…' : cpu ? 'CPU mode (slower)' : (name ?? 'GPU')}</span>
-      </div>
-      <div className="text-[11px] text-muted mt-0.5">{lowSpec ? 'Low-spec mode on' : 'Low-spec mode off'}</div>
+    <button onClick={onClick} className="w-[78px] rounded-xl px-1 py-1.5 hover:bg-panel-2 flex flex-col items-center gap-1 text-[10.5px] font-semibold text-muted hover:text-fg"
+      title={`${what}. ${lowSpec ? 'Low-spec mode on' : 'Low-spec mode off'}. Graphics settings`}>
+      <span className="relative"><Icon name="chip" size={18} /><span className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--bg)] ${gpu === null ? 'bg-line' : cpu ? 'bg-warn' : 'bg-ok'}`} /></span>
+      {gpu === null ? '…' : cpu ? 'CPU' : 'GPU'}
+      <span className="sr-only">{what}. {lowSpec ? 'Low-spec mode on' : 'Low-spec mode off'}</span>
     </button>
   );
 }

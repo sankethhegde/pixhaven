@@ -64,7 +64,7 @@ export function ShortcutList({ columns = 3 }: { columns?: number }) {
     <div className="grid gap-6" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
       {SHORTCUTS.map(g => (
         <div key={g.area}>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">{g.area}</div>
+          <div className="text-xs font-semibold text-muted mb-2">{g.area}</div>
           <div className="space-y-1.5">
             {g.keys.map(([k, what]) => (
               <div key={k + what} className="flex items-start gap-3 text-sm">

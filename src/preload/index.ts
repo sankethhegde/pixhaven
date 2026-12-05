@@ -16,6 +16,7 @@ const api = {
   setSettings: (patch: unknown) => invoke('settings:set', patch),
   power: () => invoke('power:get'),
   openImages: () => invoke('dialog:openImages'),
+  dashboard: () => invoke('stats:dashboard'),   // 1.2.0 Home
   openFolder: (title?: string) => invoke('dialog:openFolder', title),
   pathKind: (p: string) => invoke('path:kind', p),
   inspectImage: (p: string) => invoke('image:inspect', p),

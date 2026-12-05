@@ -5,6 +5,7 @@ import type { DupeApplyProgress, DupeApplyResult, DupeChoices, DupeScanState,
   FileWriteStatus, Playlist, WatchChange, WatchedFolder, WatchQuery, WatchResult,
   FileOpResult, KnownFolder, MediaEntry, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, ScanEstimate, MergePlan, MergeResult, PrivacyStatus, WallProgress, WallResult, WallScreen, ConvertCaps, ConvertFile, ConvertOptions, ConvertProgress, ConvertResult, EditSpec, DescribeResult, DescribeStatus, GenImage, GenProgress, GenRequest, GenStatus,
   AtticListing, AtticShareInfo, VideoFaces, AtticStatus, AtticTransfer, DriveInfo, FileDetails, FolderListing, MediaInfo, SearchUpdate, BackupInfo, ImportResult, LabelInfo, MediaTags, TaggedMedia, TagFilter, PlayerCaps, PlayInfo, PlayStream, RecentVideo, SubtitleCue, SubtitleTrack,
+  Dashboard,
 } from '@shared/types';
 
 export interface AppInfo { version: string; gpu: GpuStatus; dedicated: boolean; settings: Settings; onBattery: boolean; pendingSort: string | null }
@@ -271,6 +272,7 @@ interface Api {
   getSettings(): Promise<Settings>;
   setSettings(patch: Partial<Settings>): Promise<Settings>;
   openImages(): Promise<string[]>;
+  dashboard(): Promise<Dashboard>;   // 1.2.0 Home
   openFolder(title?: string): Promise<string | null>;
   pathKind(p: string): Promise<PathKind>;
   inspectImage(p: string): Promise<ImageInfo>;

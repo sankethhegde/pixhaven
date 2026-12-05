@@ -143,7 +143,7 @@ export default async function run(win, app) {
     win.setAlwaysOnTop(true);
     win.webContents.setBackgroundThrottling(false);
     fs.mkdirSync(OUT, { recursive: true });
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     await js('window.clearup.sort.deleteData()');
     await js('window.clearup.photos.folders()');            // makes a fresh face database
     const dbFile = path.join(app.getPath('userData'), 'facedata', 'faces.db');

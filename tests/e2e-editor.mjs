@@ -71,7 +71,7 @@ export default async function run(win, app) {
     makeHeic(FF, photoSrc, path.join(ROOT, 'IMG_0001.heic'));
     fs.rmSync(photoSrc);
     const before = { mkv: sha(path.join(ROOT, 'phone video.mkv')), mp4: sha(path.join(ROOT, 'short.mp4')) };
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     const caps = await js('window.clearup.conv.caps()');
     console.log('encoders', JSON.stringify(Object.fromEntries(Object.entries(caps.targets).map(([k, v]) => [k, v.encoder ?? (v.ok ? '-' : 'none')]))));
     check('H.264, HEVC, AV1, VP9 and ProRes can be made here', ['mp4-h264', 'mp4-hevc', 'mp4-av1', 'webm-vp9', 'mov-prores'].every(t => caps.targets[t].ok));

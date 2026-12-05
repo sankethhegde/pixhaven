@@ -913,7 +913,7 @@ function Section({ id, title, action, children }: { id: string; title: string; a
   return (
     <div className="p-2 pb-0" aria-label={title}>
       <div className="flex items-center px-2 pb-1">
-        <button className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg" aria-expanded={open}
+        <button className="flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-fg" aria-expanded={open}
           onClick={() => { setOpen(!open); store.set(`lib.section.${id}`, open ? '0' : '1'); }}>
           <Icon name="chevron" size={11} className={`transition ${open ? 'rotate-90' : ''}`} />{title}
         </button>

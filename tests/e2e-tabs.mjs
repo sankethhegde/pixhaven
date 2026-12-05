@@ -80,7 +80,7 @@ export default async function run(win, app) {
     const { video, photo } = await makeFixture();
     await js(`localStorage.removeItem('lib.tabs'); localStorage.removeItem('details.open')`);
     await setLib({ view: 'grid', size: 'm', type: 'all', sortBy: 'name', sortDesc: false, lastDir: null });
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
 
     // ---- one tab, the details card for a video ----
     await js(`window.__clearupLibrary(${JSON.stringify(A)})`);
@@ -168,7 +168,7 @@ export default async function run(win, app) {
     await tabClick(1);
     await js('window.__beforeReload = 1');
     await new Promise(r => { win.webContents.once('did-finish-load', r); win.webContents.reload(); });
-    await waitFor('What would you like to do?', 20000);
+    await waitFor('Your library at a glance', 20000);
     check('the window really reloaded', (await js('window.__beforeReload ?? null')) === null);
     await js(`[...document.querySelectorAll('nav button')].find(b => b.innerText.trim() === 'Library')?.click()`);
     await soft(waitFor(async () => (await tabs()).length === 2, 10000));

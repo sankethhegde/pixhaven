@@ -118,9 +118,9 @@ export function LockButton() {
   if (!p.hasPassword) return null;
   return (
     <button onClick={() => void toggleLock()} data-testid="lock-button"
-      className="flex items-center gap-2 w-full rounded-lg px-3 h-9 text-sm text-muted hover:text-fg hover:bg-panel-2"
+      className="w-[78px] rounded-xl px-1 py-1.5 flex flex-col items-center gap-1 text-[10.5px] leading-[1.15] font-semibold text-center text-muted hover:text-fg hover:bg-panel-2"
       title={p.unlocked ? 'Hidden items are showing. Click to hide them again.' : 'Show hidden items (password)'}>
-      <Icon name={p.unlocked ? 'unlock' : 'lock'} size={16} />{p.unlocked ? 'Hidden items shown' : 'Hidden items locked'}
+      <Icon name={p.unlocked ? 'unlock' : 'lock'} size={17} />{p.unlocked ? 'Hidden shown' : 'Hidden locked'}
     </button>
   );
 }

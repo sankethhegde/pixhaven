@@ -98,11 +98,11 @@ export function FolderTree({ drives, current, hasMedia, onHasMedia, onOpen }: Pr
   return (
     <div className="p-2 space-y-3" aria-label="Folders">
       <div>
-        <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Quick access</div>
+        <div className="px-2 pb-1 text-[11px] font-semibold text-muted">Quick access</div>
         {places.map(p => row(p.path, p.name, 'folder', 0))}
       </div>
       <div>
-        <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Drives</div>
+        <div className="px-2 pb-1 text-[11px] font-semibold text-muted">Drives</div>
         {disks.map(d => row(d.path, d.name, DRIVE_ICON[d.kind], 0, d.total ? `${fmtBytes(d.free ?? 0)} free of ${fmtBytes(d.total)}` : undefined))}
       </div>
     </div>

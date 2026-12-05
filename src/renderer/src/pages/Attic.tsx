@@ -266,7 +266,7 @@ function Browser({ active }: { active: boolean }) {
             <div className="text-xs text-muted mt-1 truncate" data-testid="attic-account">Signed in as {s.account?.displayName ?? s.account?.username}{s.account?.type === 'master' ? ' (master)' : ''}</div>
           </div>
           <div className="p-2 flex-1 overflow-y-auto" aria-label="Attic shares">
-            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Shared folders</div>
+            <div className="px-2 pb-1 text-[11px] font-semibold text-muted">Shared folders</div>
             {shares.map(x => (
               <button key={x.id} onClick={() => void open(x.path)} data-attic-share={x.name}
                 className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-sm text-left ${shareId === x.id ? 'bg-accent-soft text-accent' : 'hover:bg-panel-2'}`}>

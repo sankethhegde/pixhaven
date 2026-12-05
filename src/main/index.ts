@@ -32,6 +32,7 @@ import * as attic from './attic-service';
 import * as videoFaces from './video-faces-service';
 import * as videoDupes from './video-dupes-service';
 import { isAttic } from './attic/client';
+import * as stats from './stats';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'clearup', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -257,6 +258,8 @@ app.whenReady().then(async () => {
   if (writeTurnedOn && !process.argv.includes('--selftest')) setTimeout(() => { const n = tags.setWriteToFiles(true); log('info', `Writing labels into files switched on: ${n} file(s) queued`); }, 15_000);
 
   createWindow();
+  // 1.2.0: time in PixHaven for the Home dashboard (window in front, computer in use).
+  stats.startClock(() => !!win && !win.isDestroyed() && win.isVisible() && win.isFocused() && !win.isMinimized() && powerMonitor.getSystemIdleTime() < stats.awayAfter);
   queue.onChange(items => send('queue:update', items));
   powerMonitor.on('on-battery', () => send('power:update', { onBattery: true }));
   powerMonitor.on('on-ac', () => send('power:update', { onBattery: false }));
@@ -379,6 +382,7 @@ function startUpscale(files: { path: string; width: number; height: number }[], 
   const job = new UpscaleJob(files, opts, getSettings(), mode, u => {
     if (!u.finished) { send('job:update', u); return; }
     jobs.delete(u.jobId);
+    stats.add('upscaled', u.items.filter(i => i.state === 'done').length);
     // The window hears "finished" only after the follow-up work (e.g. recording replaced photos) is done.
     void Promise.resolve(onFinished?.(u)).catch(e => log('warn', 'After upscaling', e)).finally(() => send('job:update', u));
   });
@@ -478,7 +482,7 @@ handle('gen:download', () => { void generator.download(s => send('gen:status', s
 handle('gen:downloadEncoder', () => { void generator.downloadEncoderPart(s => send('gen:status', s)); });
 handle('gen:cancelDownload', () => generator.cancelDownload());
 handle('gen:remove', () => generator.remove());
-handle('gen:generate', (req: GenRequest) => generator.generate(req, p => send('gen:progress', p)));
+handle('gen:generate', (req: GenRequest) => generator.generate(req, p => { if (p.image?.path) stats.add('generated'); send('gen:progress', p); }));
 handle('gen:history', () => generator.history());
 handle('gen:forget', (id: string) => generator.forget(id));
 handle('gen:tokens', (prompt: string) => generator.tokens(prompt));
@@ -537,10 +541,11 @@ handle('sort:apply', async (fid: number) => {
   const r = await sort.applySort(fid, { apply: p => send('sort:apply-progress', p) });
   // Labels follow the moved photos; people were written into them, so their fingerprints are refreshed too.
   await tags.afterSort(r.moves ?? [], r.files ?? []).catch(e => log('warn', 'Updating labels after the sort failed', e));
+  stats.add('sorted', r.moved);
   notifyDone('PixHaven: photos sorted', `${r.moved} moved${r.tagged ? `, ${r.tagged} group photos tagged for other people` : ''}.`);
   return r;
 });
-handle('sort:finish', (sortId: number) => sort.finishSort(sortId, { apply: p => send('sort:apply-progress', p) }));
+handle('sort:finish', (sortId: number) => sort.finishSort(sortId, { apply: p => send('sort:apply-progress', p) }).then(r => { stats.add('sorted', r.moved); return r; }));
 handle('sort:undo', (sortId: number) => sort.undoSortJob(sortId, { apply: p => send('sort:apply-progress', p) }));
 handle('sort:personFiles', (pid: number) => sort.personImagePaths(pid));
 handle('sort:estimate', (root: string) => sort.estimateScan(root));
@@ -558,7 +563,7 @@ handle('tidy:scan', (root: string) => {
 handle('tidy:results', (fid: number) => tidy.tidyResults(fid));
 handle('tidy:organizePlan', (fid: number) => tidy.organizePlan(fid));
 handle('tidy:setAsidePlan', (fid: number, kind: 'duplicates' | 'blurry', ids: number[]) => tidy.setAsidePlan(fid, kind, ids));
-handle('tidy:apply', (fid: number) => tidy.applyTidy(fid, { apply: p => send('tidy:apply-progress', p) }));
+handle('tidy:apply', (fid: number) => tidy.applyTidy(fid, { apply: p => send('tidy:apply-progress', p) }).then(r => { stats.add('tidied', r.moved); return r; }));
 handle('tidy:undo', (sortId: number) => sort.undoSortJob(sortId, { apply: p => send('tidy:apply-progress', p) }));
 handle('tidy:trash', (fid: number, ids: number[]) => tidy.trashPhotos(fid, ids));
 
@@ -604,7 +609,7 @@ handle('videoFaces:related', (p: string) => videoFaces.related(p));   // 1.0.13:
 handle('vdupes:status', () => videoDupes.status());
 handle('vdupes:scan', () => { videoDupes.scan(s => send('vdupes:state', s)); return videoDupes.status(); });
 handle('vdupes:cancel', () => videoDupes.cancel());
-handle('vdupes:apply', (c: import('@shared/types').DupeChoices) => videoDupes.apply(c, p => send('vdupes:apply', p)));
+handle('vdupes:apply', (c: import('@shared/types').DupeChoices) => videoDupes.apply(c, p => send('vdupes:apply', p)).then(r => { stats.add('dupesRemoved', r.moved.length); return r; }));
 
 // ---- 1.0.7 Attic ----
 handle('attic:status', () => attic.status());
@@ -639,6 +644,16 @@ handle('player:loadSubtitle', async (id: string) => {
 handle('player:frame', (p: string, t: number) => player.frame(p, t));
 handle('player:position', (p: string, t: number, d: number) => { player.savePosition(p, t, d); send('player:positions', { [p]: tags.tagStore().positions([p])[p] ?? null }); });
 handle('player:positions', (paths: string[]) => tags.tagStore().positions(paths));   // 1.0.8: the line under video thumbnails
+// 1.2.0 Home dashboard: time, what was done, the library and the most used labels (hidden ones left out).
+handle('stats:dashboard', () => {
+  const s = stats.summary();
+  const t = watch.totals();
+  const of = (k: string) => t.find(x => x.kind === k) ?? { n: 0, bytes: 0 };
+  let people = 0;
+  try { people = (sort.getDb().prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number }).n; } catch { /* no faces yet */ }
+  const labels = tags.labels().filter(l => !l.hidden && l.count > 0).sort((a, b) => b.count - a.count).slice(0, 8).map(l => ({ name: l.name, count: l.count, color: l.color }));
+  return { ...s, library: { photos: of('image').n, videos: of('video').n, bytes: of('image').bytes + of('video').bytes, people, watched: tags.tagStore().watchedPaths().length, drives: watch.status().length }, labels };
+});
 handle('player:watchedPaths', () => tags.tagStore().watchedPaths());                        // 1.1.4: Watched filter
 handle('player:setWatched', (p: string, on: boolean, d: number) => { tags.tagStore().setWatched(p, on, d); send('player:positions', { [p]: tags.tagStore().positions([p])[p] ?? null }); });
 handle('player:playing', (b: boolean) => { player.playing(b); watch.pause('player', b); });
@@ -669,6 +684,7 @@ handle('conv:start', (files: string[], o: ConvertOptions) => {
   const { jobId, done } = convert.start(files, o, p => send('conv:progress', p));
   done.then(r => {
     send('conv:done', { jobId, ...r });
+    stats.add('converted', r.done.length);
     if (r.done.length) notifyDone('PixHaven: converted', `${r.done.length} file${r.done.length === 1 ? '' : 's'} ready${r.failed.length ? `, ${r.failed.length} failed` : ''}.`);
   }).catch(e => send('conv:done', { jobId, done: [], failed: files.map(f => ({ path: f, reason: friendlyError(e) })), skipped: [], cancelled: false }));
   return jobId;
@@ -678,6 +694,7 @@ handle('conv:cancel', () => convert.cancel());
 const convDone = (jobId: string, done: Promise<ConvertResult>, what: string) => {
   done.then(r => {
     send('conv:done', { jobId, ...r });
+    stats.add('converted', r.done.length);
     if (r.done.length) notifyDone(`PixHaven: ${what}`, `${r.done.length} file${r.done.length === 1 ? '' : 's'} ready.`);
   }).catch(e => send('conv:done', { jobId, done: [], failed: [{ path: what, reason: friendlyError(e) }], skipped: [], cancelled: false }));
   return jobId;
@@ -698,7 +715,7 @@ handle('conv:pickFiles', async () => {
 handle('wall:screens', () => wallpaper.screens());
 handle('wall:scan', (source: string, screenId: number | null) => wallpaper.scan(source, screenId, p => send('wall:progress', p)));
 handle('wall:cancel', () => wallpaper.cancel());
-handle('wall:set', (p: string) => wallpaper.setWallpaper(p));
+handle('wall:set', async (p: string) => { const r = await wallpaper.setWallpaper(p); stats.add('wallpapers'); return r; });
 handle('wall:chooseFolder', async () => {
   const r = await dialog.showOpenDialog(win!, { title: 'Look for wallpapers in…', properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];

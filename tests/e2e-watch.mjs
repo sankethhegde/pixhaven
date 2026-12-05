@@ -98,7 +98,7 @@ export default async function run(win, app) {
     win.setSize(1280, 860);
     win.setAlwaysOnTop(true);
     win.webContents.setBackgroundThrottling(false);
-    await waitFor('What would you like to do?');
+    await waitFor('Your library at a glance');
     await js(`(async () => { const s = await window.clearup.getSettings(); await window.clearup.setSettings({ library: { ...s.library, view: 'grid', size: 'm', type: 'all', sortBy: 'name', sortDesc: false } }); })()`);
 
     if (STEP === 'watch') {

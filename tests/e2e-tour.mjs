@@ -33,6 +33,13 @@ export default async function run(win, app) {
     for (const w of await js('window.clearup.watch.list()')) await js(`window.clearup.watch.remove(${JSON.stringify(w.path)})`);
     await js(`window.clearup.watch.add(${JSON.stringify(M)})`);
     await sleep(3000);
+    // 1.2.0 Home dashboard: a few labels (Top labels) and a sunset picture for the app background.
+    const ref = f => { const p = path.join(M, f); const st = fs.statSync(p); return { path: p, size: st.size, mtime: st.mtimeMs }; };
+    const photos = [1, 2, 3, 4, 5, 6].map(i => ref(`Photo ${i}.jpg`));
+    for (const [name, n] of [['Trips', 6], ['Family', 4], ['Beach', 2], ['Birthdays', 1]]) await js(`window.clearup.tags.addLabel(${JSON.stringify(photos.slice(0, n))}, ${JSON.stringify(name)}, null)`);
+    const sky = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b53"/><stop offset=".45" stop-color="#7e3f8f"/><stop offset=".75" stop-color="#ff8a5b"/><stop offset="1" stop-color="#ffd3a1"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><circle cx="1240" cy="560" r="110" fill="#fff3d6" opacity=".9"/><path d="M0 1080V760Q240 640 480 740T960 700T1440 760T1920 690V1080Z" fill="#2b1f45"/><path d="M0 1080V860Q300 780 640 860T1280 830T1920 880V1080Z" fill="#1a1530"/></svg>`;
+    const BG = path.join(OUT, 'sunset.jpg');
+    await sharp(Buffer.from(sky)).jpeg({ quality: 90 }).toFile(BG);
     for (const theme of ['dark', 'light']) {
       await js(`window.clearup.setSettings({ theme: '${theme}' })`);
       await sleep(800);
@@ -43,6 +50,14 @@ export default async function run(win, app) {
         await shot(`${theme}-${page.replace(/\s+/g, '-').toLowerCase()}`);
       }
     }
+    // 1.2.0: with a picture behind the app (dark and light), then without it again.
+    await js(`window.clearup.setSettings({ background: { path: ${JSON.stringify(BG)}, blur: 18, dim: 55 } }).then(s => window.dispatchEvent(new CustomEvent('pixhaven:settings', { detail: s })))`);
+    for (const theme of ['dark', 'light']) {
+      await js(`window.clearup.setSettings({ theme: '${theme}' })`);
+      await sleep(800);
+      for (const page of ['Home', 'Videos', 'Library', 'Settings']) { await nav(page); if (page === 'Library') await sleep(1500); await shot(`bg-${theme}-${page.toLowerCase()}`); }
+    }
+    await js(`window.clearup.setSettings({ background: { path: null, blur: 18, dim: 55 } }).then(s => window.dispatchEvent(new CustomEvent('pixhaven:settings', { detail: s })))`);
     // The watch page (Theatre) and the details card, dark.
     await js(`window.clearup.setSettings({ theme: 'dark' })`);
     await nav('Videos');
