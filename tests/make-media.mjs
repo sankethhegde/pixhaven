@@ -154,7 +154,7 @@ export async function makePlayerFolder(dir) {
     }
     throw new Error(`Could not make ${name}`);
   };
-  try4k('4k hevc.mp4', [['-c:v', 'hevc_qsv', '-global_quality', '25', '-tag:v', 'hvc1'], ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,period=32,cpuid=0', '-tag:v', 'hvc1']]);
+  try4k('4k hevc.mp4', [['-c:v', 'hevc_qsv', '-global_quality', '25', '-tag:v', 'hvc1'], ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,cpuid=0', '-tag:v', 'hvc1']]);
   try4k('4k av1.mp4', [['-c:v', 'av1_qsv', '-global_quality', '30'], ['-c:v', 'libsvtav1', '-preset', '12']]);
   const srt = path.join(dir, 'tracks.srt.tmp');
   fs.writeFileSync(srt, '1\n00:00:01,000 --> 00:00:04,000\nEmbedded subtitle line\n\n2\n00:00:12,000 --> 00:00:15,000\nSecond embedded line\n');

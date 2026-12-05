@@ -256,7 +256,7 @@ phase0/              proof of concept + PHASE0-RESULTS.md
 - **Build fix (1.1.4):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
   and the "n9.0-latest" name were gone, so the first 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
   newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with
-  `cpuid=0` (`encoderFix`, `qualityArgs`); test media use intra period 32 (a multiple of its GOP).
+  `cpuid=0` (`encoderFix`, `qualityArgs`); test media use the ultrafast preset and no fixed intra period.
 - **Watched (1.1.4):** a video played to the end is watched (`playback.watched`); played again, it counts as not watched
   once a quarter of it has been seen, until it is finished again. Videos tab: Show All / Unwatched / Watched (with
   Where), "N watched" in the count, a Watched badge on tiles and in Up next; the details card can mark it by hand.
