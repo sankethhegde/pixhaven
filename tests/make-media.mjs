@@ -26,7 +26,7 @@ const RAW = {
 const VIDEOS = [
   ['clip h264.mp4', ['-c:v', 'libopenh264', '-c:a', 'aac']],
   ['clip.m4v', ['-c:v', 'libopenh264', '-c:a', 'aac']],
-  ['clip hevc.mkv', ['-c:v', 'libkvazaar', '-c:a', 'libopus']],
+  ['clip hevc.mkv', ['-c:v', 'libkvazaar', '-kvazaar-params', 'cpuid=0', '-c:a', 'libopus']],
   ['clip.avi', ['-c:v', 'mpeg4', '-c:a', 'libmp3lame']],
   ['clip.mov', ['-c:v', 'libopenh264', '-c:a', 'aac']],
   ['clip.wmv', ['-c:v', 'wmv2', '-c:a', 'wmav2']],
@@ -154,7 +154,7 @@ export async function makePlayerFolder(dir) {
     }
     throw new Error(`Could not make ${name}`);
   };
-  try4k('4k hevc.mp4', [['-c:v', 'hevc_qsv', '-global_quality', '25', '-tag:v', 'hvc1'], ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast:period=30', '-tag:v', 'hvc1']]);
+  try4k('4k hevc.mp4', [['-c:v', 'hevc_qsv', '-global_quality', '25', '-tag:v', 'hvc1'], ['-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,period=30,cpuid=0', '-tag:v', 'hvc1']]);
   try4k('4k av1.mp4', [['-c:v', 'av1_qsv', '-global_quality', '30'], ['-c:v', 'libsvtav1', '-preset', '12']]);
   const srt = path.join(dir, 'tracks.srt.tmp');
   fs.writeFileSync(srt, '1\n00:00:01,000 --> 00:00:04,000\nEmbedded subtitle line\n\n2\n00:00:12,000 --> 00:00:15,000\nSecond embedded line\n');

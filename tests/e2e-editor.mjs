@@ -22,7 +22,7 @@ function makeMedia() {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(ROOT, { recursive: true });
   const src = ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'];
-  execFileSync(FF, ['-v', 'error', ...src, '-t', '8', '-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,qp=30', '-c:a', 'aac', '-shortest', path.join(ROOT, 'phone video.mkv')]);
+  execFileSync(FF, ['-v', 'error', ...src, '-t', '8', '-c:v', 'libkvazaar', '-kvazaar-params', 'preset=ultrafast,qp=30,cpuid=0', '-c:a', 'aac', '-shortest', path.join(ROOT, 'phone video.mkv')]);
   execFileSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=660', '-t', '4', '-pix_fmt', 'yuv420p', '-c:v', 'libopenh264', '-c:a', 'aac', '-shortest', path.join(ROOT, 'short.mp4')]);
   // Phase 2: a 12 s clip with a keyframe every second (like a phone video), so cuts can be made without converting.
   execFileSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=520', '-t', '12', '-pix_fmt', 'yuv420p', '-c:v', 'libopenh264', '-g', '30', '-c:a', 'aac', '-shortest', path.join(ROOT, 'trip.mp4')]);

@@ -47,7 +47,9 @@ export function qualityArgs(enc: string, q: 0 | 1 | 2, w: number, h: number, fps
     case 'h264_amf': case 'hevc_amf': case 'av1_amf': { const v = String(pick([30, 25, 20])); return ['-rc', 'cqp', '-qp_i', v, '-qp_p', v]; }
     case 'h264_mf': case 'hevc_mf': return ['-rate_control', 'quality', '-quality', String(pick([45, 65, 85]))];
     case 'h264_vaapi': case 'hevc_vaapi': return ['-qp', String(pick([30, 25, 21]))];
-    case 'libkvazaar': return ['-kvazaar-params', `preset=faster,qp=${pick([34, 29, 24])}`];
+    // 1.1.4: cpuid=0. The kvazaar in current FFmpeg-Builds (8.1 and 9.1) crashes in its AVX2 code (access violation on
+    // the first frame); without the CPU-specific code it is slower but works.
+    case 'libkvazaar': return ['-kvazaar-params', `preset=faster,qp=${pick([34, 29, 24])},cpuid=0`];
     case 'libsvtav1': return ['-preset', '8', '-crf', String(pick([42, 34, 27]))];
     case 'libvpx-vp9': return ['-crf', String(pick([40, 33, 27])), '-b:v', '0', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4'];
     case 'prores_ks': return ['-profile:v', String(pick([0, 2, 3]))];     // Proxy, Standard, HQ
@@ -148,3 +150,6 @@ export function progressSeconds(chunk: string): number | null {
   const m = [...chunk.matchAll(/out_time_(?:us|ms)=(\d+)/g)].pop();
   return m ? Number(m[1]) / 1e6 : null;
 }
+
+/** 1.1.4: options an encoder needs just to run (kvazaar: no CPU-specific code, see qualityArgs). */
+export const encoderFix = (enc: string): string[] => (enc === 'libkvazaar' ? ['-kvazaar-params', 'cpuid=0'] : []);

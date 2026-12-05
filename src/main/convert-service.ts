@@ -14,7 +14,7 @@ import { run, tool, decodeStill, lowPriority } from './library/ffmpeg';
 import { app } from 'electron';
 import { keyframeAtOrBefore, probeMedia, type MediaProbe } from './library/player';
 import { onlyCuts, outputsOf, planEdit, planJoin, type Run } from './convert/edit';
-import { ENCODERS, TARGETS, outputName, pixFmt, planConvert, progressSeconds, type Codec } from './convert/plan';
+import { ENCODERS, TARGETS, encoderFix, outputName, pixFmt, planConvert, progressSeconds, type Codec } from './convert/plan';
 import { exiftool } from './tags-service';
 import { queue } from './queue';
 import { moved as watchMoved } from './watch-service';
@@ -34,7 +34,7 @@ function encoders(): Promise<Record<Codec, string | null>> {
       out[codec] = null;
       for (const e of ENCODERS[codec]) {
         try {
-          await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=320x240:rate=25', '-frames:v', '3', '-vf', `format=${pixFmt(e)}`, '-c:v', e, '-f', 'null', '-'], 20000);
+          await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=320x240:rate=25', '-frames:v', '3', '-vf', `format=${pixFmt(e)}`, '-c:v', e, ...encoderFix(e), '-f', 'null', '-'], 20000);
           out[codec] = e;
           break;
         } catch { /* not here */ }

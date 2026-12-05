@@ -49,7 +49,7 @@ export function makeHeic(ffmpeg, source, out, rotate = false) {
     const f = path.join(tmp, `t${r}${c}.hevc`);
     execFileSync(ffmpeg, ['-v', 'error', '-y', '-i', source, '-vf',
       `scale=${COLS * TILE}:${ROWS * TILE},crop=${TILE}:${TILE}:${c * TILE}:${r * TILE},format=yuv420p`,
-      '-frames:v', '1', '-c:v', 'libkvazaar', '-f', 'hevc', f], { stdio: 'ignore' });
+      '-frames:v', '1', '-c:v', 'libkvazaar', '-kvazaar-params', 'cpuid=0', '-f', 'hevc', f], { stdio: 'ignore' });
     const units = nals(fs.readFileSync(f));
     params ??= units.filter(n => nalType(n) >= 32 && nalType(n) <= 34);
     tiles.push(Buffer.concat(units.filter(n => nalType(n) < 32).flatMap(n => [u32(n.length), n])));

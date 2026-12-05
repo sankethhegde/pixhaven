@@ -79,17 +79,25 @@ console.log(`Places: ${cities.length} cities, ${Object.keys(countries).length} c
 // FFmpeg + FFprobe for the media library (video thumbnails and info, HEIC photos): LGPL build, shared libraries.
 // 1.0.9: a fixed, dated build — "latest" changes every day, and the 19 Nov 2026 one broke the libkvazaar (HEVC/HEIC)
 // encoder, so a release could have shipped a broken FFmpeg. This is the build 1.0.4–1.0.8 were made and tested with.
-// Dated builds are pruned after a while: if this one is gone, "latest" is used with a warning (pin a newer one then).
-const FF_TAG = 'autobuild-2026-11-15-12-40';
-const FF_PINNED = WIN ? 'ffmpeg-n9.0.2-57-gd838f9f9ae-win64-lgpl-shared-9.0' : 'ffmpeg-n9.0.2-57-gd838f9f9ae-linux64-lgpl-shared-9.0';
-const FF_LATEST = WIN ? 'ffmpeg-n9.0-latest-win64-lgpl-shared-9.0' : 'ffmpeg-n9.0-latest-linux64-lgpl-shared-9.0';
+// Dated builds are pruned after a while: if this one is gone, the newest release build is looked up (with a warning:
+// pin a newer one then). 1.1.4: the project moved to FFmpeg-Builds/FFmpeg-Builds and went from FFmpeg 9.0 to 9.1, so
+// both the pinned 9.0 build and the fixed "n9.0-latest" name vanished; the look-up now finds whatever is current.
+const FF_REPO = 'FFmpeg-Builds/FFmpeg-Builds';
+const FF_TAG = 'autobuild-2026-12-03-12-48';
+const FF_PINNED = WIN ? 'ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1' : 'ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-shared-9.1';
 const ffExt = WIN ? '.zip' : '.tar.xz';
 let FF = FF_PINNED;
-try { await download(`https://github.com/BtbN/FFmpeg-Builds/releases/download/${FF_TAG}/${FF_PINNED}${ffExt}`, `vendor/dl/${FF_PINNED}${ffExt}`); }
+try { await download(`https://github.com/${FF_REPO}/releases/download/${FF_TAG}/${FF_PINNED}${ffExt}`, `vendor/dl/${FF_PINNED}${ffExt}`); }
 catch (e) {
-  console.warn(`::warning title=FFmpeg::The pinned FFmpeg build (${FF_TAG}) is gone (${e.message}); using "latest". Pin a newer dated build in scripts/setup-engine.mjs.`);
-  FF = FF_LATEST;
-  await download(`https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/${FF_LATEST}${ffExt}`, `vendor/dl/${FF_LATEST}${ffExt}`);
+  // The newest release build (n<major>.<minor>-latest-…-lgpl-shared), whatever its version.
+  const res = await fetch(`https://api.github.com/repos/${FF_REPO}/releases/tags/latest`, { headers: process.env.GH_TOKEN ? { Authorization: `Bearer ${process.env.GH_TOKEN}` } : {} });
+  const names = res.ok ? (await res.json()).assets.map(a => a.name) : [];
+  const want = new RegExp(`^(ffmpeg-n(\\d+)\\.(\\d+)-latest-${WIN ? 'win64' : 'linux64'}-lgpl-shared-[\\d.]+)${ffExt.replace('.', '\\.')}$`);
+  const found = names.map(n => want.exec(n)).filter(Boolean).sort((a, b) => b[2] - a[2] || b[3] - a[3])[0];
+  if (!found) throw new Error(`FFmpeg: the pinned build is gone (${e.message}) and no current release build was found`);
+  console.warn(`::warning title=FFmpeg::The pinned FFmpeg build (${FF_TAG}) is gone (${e.message}); using ${found[1]}. Pin a newer dated build in scripts/setup-engine.mjs.`);
+  FF = found[1];
+  await download(`https://github.com/${FF_REPO}/releases/download/latest/${FF}${ffExt}`, `vendor/dl/${FF}${ffExt}`);
 }
 const ffArchive = `vendor/dl/${FF}${ffExt}`;
 if (!fs.existsSync(`vendor/ffmpeg/${FF}`)) {

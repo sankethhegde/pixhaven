@@ -253,6 +253,10 @@ phase0/              proof of concept + PHASE0-RESULTS.md
 - **Live wallpapers for nightOwl (Video editor, 1.0.5):** a tip says which format to use: MP4 (H.264), sound off,
   1080p (WebM VP9 second; HEVC needs Microsoft's HEVC Video Extensions, so a wallpaper may stay blank). "Use live
   wallpaper settings" sets that in one click; H.264 carries a "Best for nightOwl live wallpaper" badge.
+- **Build fix (1.1.5):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
+  and the "n9.0-latest" name were gone, so 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
+  newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with
+  `cpuid=0` (`encoderFix`, `qualityArgs`). 1.1.5 = 1.1.4 + this.
 - **Watched (1.1.4):** a video played to the end is watched (`playback.watched`); played again, it counts as not watched
   once a quarter of it has been seen, until it is finished again. Videos tab: Show All / Unwatched / Watched (with
   Where), "N watched" in the count, a Watched badge on tiles and in Up next; the details card can mark it by hand.
