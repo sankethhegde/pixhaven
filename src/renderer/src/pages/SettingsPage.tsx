@@ -4,6 +4,7 @@ import type { DescribeStatus, GenStatus, GpuStatus, ModelDownload, ModelId, Sett
 import { api, errorText, fmtBytes } from '../api';
 import { Button, Icon, Notice, Segmented, Toggle } from '../components/ui';
 import { BackgroundPicker } from '../components/BackgroundPicker';
+import { LookPicker } from '../components/LookPicker';
 import { LabelsSettings } from '../components/LabelsSettings';
 import { ShortcutsSettings, WatchedSettings } from '../components/WatchedSettings';
 import { LITE_FEATURES } from '@shared/types';
@@ -60,6 +61,11 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
         <h1 className="text-[28px] font-bold">Settings</h1>
 
         <Card title="Appearance">
+          {/* 1.2.1: a look for the mood (colours, type, sidebar and Home), in light or dark */}
+          <div className="space-y-2">
+            <div><div className="text-sm font-medium">Look</div><div className="text-xs text-muted mt-0.5">Changes the colours, type, sidebar and Home. Each look has a light and a dark version (Theme).</div></div>
+            <LookPicker settings={settings} onSettings={onSettings} />
+          </div>
           <Row label="Theme">
             <Segmented<Theme> label="Theme" value={settings.theme} onChange={theme => set({ theme })}
               options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
@@ -216,6 +222,16 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
         <Card title="Upscaling folders">
           <Row label="Skip images already upscaled" hint="When a folder job is run again, images that already have an “_upscaled” file are skipped, so an interrupted job just continues.">
             <Toggle label="Skip images already upscaled" checked={settings.skipExisting} onChange={v => set({ skipExisting: v })} />
+          </Row>
+        </Card>
+
+        {/* 1.2.1 */}
+        <Card title="Playing videos">
+          <Row label="Small player when you change tabs" hint="A video playing in Videos or Library keeps playing in a small player in a corner. Drag it to another corner, drag its inner corner to resize it, and double-click it to go back to the video.">
+            <Toggle label="Small player when you change tabs" checked={settings.miniPlayer !== false} onChange={v => set({ miniPlayer: v })} />
+          </Row>
+          <Row label="Small window when PixHaven is minimised" hint="Minimising PixHaven while a video plays moves it into a small window on the desktop, on top of other apps. Opening PixHaven again brings it back.">
+            <Toggle label="Small window when PixHaven is minimised" checked={!!settings.pipOnMinimize} onChange={v => set({ pipOnMinimize: v })} />
           </Row>
         </Card>
 

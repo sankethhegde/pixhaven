@@ -142,7 +142,7 @@ export function LibraryTabs(props: LibraryProps) {
             <Library {...props} active={props.active && t.id === active}
               initialDir={t.id === active ? props.initialDir : null} initialPlay={t.id === active ? props.initialPlay : null}
               clip={clip} onClip={setClip} startDir={starts.current.get(t.id) ?? null}
-              onState={s => onState(t.id, s)} epoch={epochs[t.id] ?? 0} onChanged={() => changed(t.id)} />
+              onState={s => onState(t.id, s)} epoch={epochs[t.id] ?? 0} onChanged={() => changed(t.id)} onShowTab={() => setActive(t.id)} />
           </div>
         ))}
       </div>

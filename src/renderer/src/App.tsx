@@ -18,7 +18,7 @@ import { VideoEditor } from './pages/VideoEditor';
 import { ImageGenerator } from './pages/ImageGenerator';
 import { Icon, Notice } from './components/ui';
 import { BackgroundNote } from './components/BackgroundNote';
-import { setBattery, setLite } from './lite';
+import { GOTO_EVENT, setBattery, setLite } from './lite';
 import { SETTINGS_EVENT } from './background';
 import type { LiteFeature } from '@shared/types';
 import { liteOff } from '@shared/types';
@@ -27,6 +27,8 @@ type Page = 'home' | 'library' | 'photos' | 'videos' | 'attic' | 'wallpaper' | '
 /** 1.1.2: tabs Light mode can switch off. */
 /** 1.2.0: the rail's groups (Home, Browse, Create, Organise, Settings), with a divider between them. */
 const GROUP: Record<Page, number> = { home: 0, library: 1, photos: 1, videos: 1, attic: 1, upscale: 2, generator: 2, editor: 2, wallpaper: 2, sort: 3, tidy: 3, settings: 4 };
+const GROUP_NAME: Record<number, string> = { 1: 'Browse', 2: 'Create', 3: 'Organise' };
+const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
 const PAGE_FEATURE: Partial<Record<Page, LiteFeature>> = { attic: 'attic', wallpaper: 'wallpaper', editor: 'editor', upscale: 'upscale', generator: 'generator', sort: 'sort', tidy: 'tidy' };
 
 export default function App() {
@@ -55,6 +57,7 @@ export default function App() {
   const [genVisited, setGenVisited] = useState(false);
   const [describeReq, setDescribeReq] = useState<{ path: string; n: number } | null>(null);
   const [similarReq, setSimilarReq] = useState<{ path: string; n: number } | null>(null);
+  const [navCount, setNavCount] = useState<Partial<Record<Page, string>>>({});
 
   useEffect(() => {
     api.getSettings().then(setSettings).catch(e => setFatal(errorText(e)));
@@ -73,12 +76,27 @@ export default function App() {
     const onSettingsEvent = (e: Event) => setSettings((e as CustomEvent<Settings>).detail);
     window.addEventListener(SETTINGS_EVENT, onSettingsEvent);
     offs.push(() => window.removeEventListener(SETTINGS_EVENT, onSettingsEvent));
+    // 1.2.1: the small player's "Back to the video".
+    const onGoto = (e: Event) => setPage((e as CustomEvent<Page>).detail);
+    window.addEventListener(GOTO_EVENT, onGoto);
+    offs.push(() => window.removeEventListener(GOTO_EVENT, onGoto));
     return () => offs.forEach(o => o());
   }, []);
 
   // 1.1.2 Light mode: the player and thumbnails read it from here; a tab switched off is left for Home.
   useEffect(() => { setLite(settings); }, [settings]);
   useEffect(() => { setBattery(onBattery); }, [onBattery]);
+  // 1.2.1: the look (styles.css :root[data-look]); Studio's sidebar shows how many photos, videos and people there are.
+  const lookNow = settings?.look ?? 'lumen';
+  useEffect(() => { document.documentElement.dataset.look = lookNow; }, [lookNow]);
+  useEffect(() => {
+    if (lookNow !== 'studio') return;
+    const read = () => void api.dashboard().then(d => setNavCount({ photos: short(d.library.photos), videos: short(d.library.videos), sort: d.library.people ? short(d.library.people) : undefined })).catch(() => {});
+    read();
+    const t = setInterval(read, 120_000);
+    const offs = [api.onWatchChanged(read), api.onPrivacy(read)];
+    return () => { clearInterval(t); offs.forEach(o => o()); };
+  }, [lookNow]);
   // 1.2.0: with a background picture the panels turn see-through (styles.css, html[data-bg]).
   useEffect(() => { if (settings?.background?.path) document.documentElement.dataset.bg = ''; else delete document.documentElement.dataset.bg; }, [settings?.background?.path]);
   useEffect(() => { const f = PAGE_FEATURE[page]; if (f && liteOff(settings, f)) setPage('home'); }, [settings, page]);
@@ -128,7 +146,42 @@ export default function App() {
   const describePicture = (p: string) => { setDescribeReq({ path: p, n: Date.now() }); setPage('generator'); };
   const similarPicture = (p: string) => { setSimilarReq({ path: p, n: Date.now() }); setPage('generator'); };
   const bg = settings.background?.path ? settings.background : null;
+  const look = settings.look ?? 'lumen';
+  const rail = look === 'lumen';
   const cpuMode = settings.cpuOnly || (gpu !== null && !gpu.ok);
+
+  const railFoot = (
+    <div className={rail ? 'mt-auto pt-2 flex flex-col items-center gap-1 w-full' : `${look === 'studio' ? 'pt-3' : 'mt-auto pt-3'} flex flex-wrap justify-center gap-1 w-full`}>
+      {settings.lite?.on && (
+        <button onClick={() => setPage('settings')} className="w-[78px] rounded-xl bg-accent-soft text-accent px-1 py-1.5 text-[10.5px] font-semibold flex flex-col items-center gap-1" data-testid="lite-badge" title="Saver mode is on: only what you chose runs (Settings)">
+          <Icon name="leaf" size={16} />Saver mode
+        </button>
+      )}
+      <BackgroundNote />
+      {queue.length > 0 && (
+        <button onClick={() => setShowQueue(!showQueue)} className="w-[78px] rounded-xl px-1 py-1.5 hover:bg-panel-2 flex flex-col items-center gap-1 text-[10.5px] font-semibold" aria-expanded={showQueue} title={running?.label ?? 'Job queue'}>
+          <span className="h-4 w-4 rounded-full border-2 border-accent border-t-transparent animate-spin" />
+          {queue.length === 1 ? '1 job' : `${queue.length} jobs`}
+        </button>
+      )}
+      {showQueue && queue.length > 0 && (
+        <div className="absolute bottom-3 left-full ml-2 w-72 rounded-xl border border-line bg-panel shadow-2xl p-2 z-30" role="dialog" aria-label="Job queue">
+          <div className="text-xs font-semibold text-muted px-2 py-1">Jobs run one after another</div>
+          {queue.map((q, i) => (
+            <div key={q.id} className="flex items-center gap-2 px-2 h-9 text-sm">
+              <span className="text-xs text-muted w-14">{q.state === 'running' ? 'Running' : `#${i}`}</span>
+              <span className="truncate flex-1">{q.label}</span>
+              {q.kind !== 'apply' && q.kind !== 'undo' && (
+                <button onClick={() => api.queueCancel(q.id)} className="text-muted hover:text-danger" aria-label={`Cancel ${q.label}`}><Icon name="x" size={14} /></button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <LockButton />
+      <GpuBadge gpu={gpu} lowSpec={settings.lowSpec} cpu={cpuMode} onClick={() => setPage('settings')} />
+    </div>
+  );
 
   return (
     <div className="h-full flex">
@@ -138,7 +191,8 @@ export default function App() {
         </div>
       )}
       {/* 1.2.0 Lumen: a narrow rail, icons with their names under them, grouped Browse / Create / Organise. */}
-      <nav className="w-[92px] shrink-0 bg-[var(--rail)] backdrop-blur-xl border-r border-line flex flex-col items-center py-3 gap-0.5 relative z-20">
+      {rail ? (
+      <nav data-sidebar="rail" className="w-[92px] shrink-0 bg-[var(--rail)] backdrop-blur-xl border-r border-line flex flex-col items-center py-3 gap-0.5 relative z-20">
         <img src="./icon.svg" alt="PixHaven" title="PixHaven" className="h-9 w-9 mt-1 mb-3" />
         {nav.map((n, i) => (
           <Fragment key={n.id}>
@@ -150,37 +204,36 @@ export default function App() {
             </button>
           </Fragment>
         ))}
-        <div className="mt-auto pt-2 flex flex-col items-center gap-1 w-full">
-          {settings.lite?.on && (
-            <button onClick={() => setPage('settings')} className="w-[78px] rounded-xl bg-accent-soft text-accent px-1 py-1.5 text-[10.5px] font-semibold flex flex-col items-center gap-1" data-testid="lite-badge" title="Saver mode is on: only what you chose runs (Settings)">
-              <Icon name="leaf" size={16} />Saver mode
-            </button>
-          )}
-          <BackgroundNote />
-          {queue.length > 0 && (
-            <button onClick={() => setShowQueue(!showQueue)} className="w-[78px] rounded-xl px-1 py-1.5 hover:bg-panel-2 flex flex-col items-center gap-1 text-[10.5px] font-semibold" aria-expanded={showQueue} title={running?.label ?? 'Job queue'}>
-              <span className="h-4 w-4 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-              {queue.length === 1 ? '1 job' : `${queue.length} jobs`}
-            </button>
-          )}
-          {showQueue && queue.length > 0 && (
-            <div className="absolute bottom-3 left-full ml-2 w-72 rounded-xl border border-line bg-panel shadow-2xl p-2 z-30" role="dialog" aria-label="Job queue">
-              <div className="text-xs font-semibold text-muted px-2 py-1">Jobs run one after another</div>
-              {queue.map((q, i) => (
-                <div key={q.id} className="flex items-center gap-2 px-2 h-9 text-sm">
-                  <span className="text-xs text-muted w-14">{q.state === 'running' ? 'Running' : `#${i}`}</span>
-                  <span className="truncate flex-1">{q.label}</span>
-                  {q.kind !== 'apply' && q.kind !== 'undo' && (
-                    <button onClick={() => api.queueCancel(q.id)} className="text-muted hover:text-danger" aria-label={`Cancel ${q.label}`}><Icon name="x" size={14} /></button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          <LockButton />
-          <GpuBadge gpu={gpu} lowSpec={settings.lowSpec} cpu={cpuMode} onClick={() => setPage('settings')} />
-        </div>
+        {railFoot}
       </nav>
+      ) : (
+      /* 1.2.1 Darkroom and Studio: a text sidebar with the groups named; Studio shows how many there are of each. */
+      <nav data-sidebar={look} className={`${look === 'studio' ? 'w-[212px] px-2.5 py-4' : 'w-[232px] px-3.5 py-5'} shrink-0 bg-[var(--rail)] backdrop-blur-xl border-r border-line flex flex-col gap-0.5 relative z-20`}>
+        <div className={`flex items-center gap-2.5 px-2.5 ${look === 'studio' ? 'pb-4 text-base font-semibold' : 'pb-5 text-xl font-bold font-display tracking-tight'}`}>
+          <img src="./icon.svg" alt="" className={look === 'studio' ? 'h-6 w-6' : 'h-7 w-7'} />PixHaven
+        </div>
+        {nav.map((n, i) => {
+          const newGroup = i > 0 && GROUP[n.id] !== GROUP[nav[i - 1].id];
+          const count = look === 'studio' ? navCount[n.id] : undefined;
+          return (
+            <Fragment key={n.id}>
+              {newGroup && (GROUP_NAME[GROUP[n.id]]
+                ? <div className="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted/80" aria-hidden="true">{GROUP_NAME[GROUP[n.id]]}</div>
+                : <div className={look === 'studio' ? 'mt-auto' : 'h-4 shrink-0'} aria-hidden="true" />)}
+              <button onClick={() => setPage(n.id)} aria-current={page === n.id ? 'page' : undefined} title={n.id === 'wallpaper' ? 'Wallpaper recommended' : n.label}
+                data-count={count} className={`side-item flex items-center gap-2.5 text-left transition shrink-0
+                  ${look === 'studio' ? 'h-8 px-2.5 rounded-md text-[13.5px]' : 'h-9 px-2.5 rounded-[9px] text-[14px]'}
+                  ${page === n.id
+                    ? (look === 'studio' ? 'bg-panel-2 text-fg font-medium shadow-[inset_2px_0_0_var(--accent)]' : 'bg-accent-soft text-accent font-medium')
+                    : 'text-fg/80 hover:text-fg hover:bg-panel-2'}`}>
+                {look !== 'studio' && <Icon name={n.icon} size={17} className="shrink-0" />}{n.label}
+              </button>
+            </Fragment>
+          );
+        })}
+        {railFoot}
+      </nav>
+      )}
       <main className="flex-1 min-w-0 flex flex-col">
         {onBattery && (page === 'upscale' || page === 'sort' || page === 'tidy' || page === 'generator') && (
           <div className="flex items-center gap-2 px-5 h-9 text-sm bg-warn-soft text-warn border-b border-line shrink-0" role="status">
@@ -191,7 +244,8 @@ export default function App() {
         <div className="flex-1 min-h-0">
           {page === 'home' && <Home settings={settings} onSettings={setSettings} onUpscale={upscaleFiles} onSort={f => { setPendingSort(f); setPage('sort'); }}
             onTidy={tab => { setTidyTab(tab); setPage('tidy'); }} onLibrary={() => setPage('library')}
-            onPlay={p => { setPendingLib(p.replace(/[\\/][^\\/]*$/, '')); setPendingPlay(p); setPage('library'); }} onSettingsPage={() => setPage('settings')} />}
+            onPlay={p => { setPendingLib(p.replace(/[\\/][^\\/]*$/, '')); setPendingPlay(p); setPage('library'); }} onSettingsPage={() => setPage('settings')}
+            onOpenFolder={p => { setPendingLib(p.replace(/[\\/][^\\/]*$/, '')); setPage('library'); }} />}
           {/* Mounted on first visit, then kept: the folder, scroll position and thumbnails stay. */}
           {libVisited && (
             <div className={page === 'library' ? 'h-full' : 'hidden'}>

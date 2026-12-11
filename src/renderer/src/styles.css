@@ -57,6 +57,40 @@
   }
 }
 
+/* 1.2.1 looks (Settings → Appearance): Darkroom, warm and editorial, amber on dark walnut; Studio, a calm tool,
+   cyan on graphite, square corners. Lumen (above) stays the default. Each has a light and a dark version. */
+:root { --app-font: "Manrope Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --display-font: inherit; }
+:root[data-look="darkroom"] {
+  --app-font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --display-font: "Bricolage Grotesque Variable", "IBM Plex Sans", sans-serif;
+  --bg: #f7f2ea; --panel: #fffdf9; --panel-2: #f0e8dc; --border: #e4d9c9; --text: #241c13; --muted: #6c5e4f;
+  --accent: #a85f08; --accent-text: #ffffff; --accent-soft: #fbead2; --checker: #ece3d6;
+  --rail: rgba(243, 236, 226, .85); --glow: 0 1px 2px rgba(36, 28, 19, .05);
+}
+:root[data-look="darkroom"][data-bg] { --bg: transparent; --panel: rgba(255, 253, 249, .76); --panel-2: rgba(240, 232, 220, .72); --border: rgba(36, 28, 19, .1); --rail: rgba(243, 236, 226, .62); }
+:root[data-look="studio"] {
+  --app-font: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --bg: #f4f5f7; --panel: #ffffff; --panel-2: #eceef1; --border: #dcdfe4; --text: #16181c; --muted: #5a5f69;
+  --accent: #087f96; --accent-text: #ffffff; --accent-soft: #dcf2f6; --checker: #e6e8eb;
+  --rail: rgba(236, 238, 241, .9); --glow: none;
+  --radius-2xl: .625rem; --radius-xl: .5rem; --radius-lg: .375rem;
+}
+:root[data-look="studio"][data-bg] { --bg: transparent; --panel: rgba(255, 255, 255, .78); --panel-2: rgba(236, 238, 241, .74); --border: rgba(22, 24, 28, .1); --rail: rgba(236, 238, 241, .66); }
+@media (prefers-color-scheme: dark) {
+  :root[data-look="darkroom"] {
+    --bg: #15120f; --panel: #1e1a16; --panel-2: #27221c; --border: #322b25; --text: #f1e9de; --muted: #a89b8d;
+    --accent: #f2a541; --accent-text: #1b1206; --accent-soft: #33281b; --checker: #27221c;
+    --warn: #f2b155; --rail: rgba(17, 15, 12, .92); --glow: none;
+  }
+  :root[data-look="darkroom"][data-bg] { --bg: transparent; --panel: rgba(30, 26, 22, .7); --panel-2: rgba(39, 34, 28, .66); --border: rgba(255, 240, 220, .08); --rail: rgba(17, 15, 12, .6); }
+  :root[data-look="studio"] {
+    --bg: #1c1d20; --panel: #232427; --panel-2: #2b2d31; --border: #313236; --text: #ececee; --muted: #9c9ea6;
+    --accent: #5ad1e6; --accent-text: #0d2328; --accent-soft: #1d363c; --checker: #2b2d31;
+    --rail: rgba(24, 25, 27, .94); --glow: none;
+  }
+  :root[data-look="studio"][data-bg] { --bg: transparent; --panel: rgba(35, 36, 39, .72); --panel-2: rgba(43, 45, 49, .68); --border: rgba(255, 255, 255, .08); --rail: rgba(24, 25, 27, .62); }
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-panel: var(--panel);
@@ -72,7 +106,7 @@
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
-  --font-sans: "Manrope Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: var(--app-font);
 }
 
 html, body, #root { height: 100%; }
@@ -80,7 +114,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--app-font);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -103,10 +137,15 @@ input[type="range"] { accent-color: var(--accent); }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 30%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 55%, transparent); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-h1, h2, h3 { letter-spacing: -0.02em; }
+h1, h2, h3 { letter-spacing: -0.02em; font-family: var(--display-font); }
+.font-display { font-family: var(--display-font); }
+/* Studio: numbers line up everywhere. */
+:root[data-look="studio"] body { font-feature-settings: "tnum"; }
 .tabular { font-variant-numeric: tabular-nums; }
 /* The app background picture: fixed behind everything, blurred and darkened (values from Settings). */
 .app-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; background: #0b0c1b; }
 .app-bg > div { position: absolute; inset: calc(var(--bg-blur, 18px) * -2); background-size: cover; background-position: center; filter: blur(var(--bg-blur, 18px)) saturate(1.1); }
 .app-bg::after { content: ""; position: absolute; inset: 0; background: rgb(8 9 24 / var(--bg-dim, .55)); }
 @media (prefers-color-scheme: light) { .app-bg { background: #f3f3fa; } .app-bg::after { background: rgb(243 243 250 / var(--bg-dim, .55)); } }
+/* 1.2.1 Studio sidebar: how many of each, on the right (out of the label's own text). */
+.side-item[data-count]::after { content: attr(data-count); margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 400; }

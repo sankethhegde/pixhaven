@@ -84,6 +84,9 @@ export interface Settings {
   generator: GeneratorSettings;
   lite: LiteSettings;        // 1.1.2 Light mode (called Saver mode on screen since 1.2.0)
   background: AppBackground; // 1.2.0: a picture behind the whole app
+  look: AppLook;              // 1.2.1: Lumen, Darkroom or Studio (Settings → Appearance)
+  miniPlayer: boolean;        // 1.2.1: a video keeps playing in a small player when you go to another tab
+  pipOnMinimize: boolean;     // 1.2.1: minimising PixHaven moves the playing video into a small window on the desktop
   version: number;           // settings format (migrations in settings.ts)
 }
 
@@ -617,9 +620,12 @@ export const liteOff = (s: Pick<Settings, 'lite'> | null | undefined, f: LiteFea
 export interface AppBackground { path: string | null; blur: number; dim: number }   // blur 0–40 px, dim 0–90 %
 export type StatKey = 'upscaled' | 'generated' | 'converted' | 'sorted' | 'tidied' | 'dupesRemoved' | 'wallpapers';
 export interface Dashboard {
-  time: { today: number; week: number; all: number; days: { day: string; seconds: number }[] };   // seconds; days = last 7, oldest first
+  time: { today: number; week: number; all: number; days: { day: string; seconds: number }[]; days14: { day: string; seconds: number }[] };   // seconds; days = last 7, days14 = last 14, oldest first
   counts: Record<StatKey, number>;
   since: number | null;   // when counting started (ms)
   library: { photos: number; videos: number; bytes: number; people: number; watched: number; drives: number };
   labels: { name: string; count: number; color: string | null }[];   // most used first; hidden labels left out
+  recent: MediaEntry[];   // 1.2.1: the newest photos and videos (hidden ones left out), newest first
 }
+/** 1.2.1: how PixHaven looks; each has a light and a dark version. */
+export type AppLook = 'lumen' | 'darkroom' | 'studio';

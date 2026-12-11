@@ -4,15 +4,20 @@ import { useEffect, useState } from 'react';
 import type { LiteFeature, Settings } from '@shared/types';
 import { liteOff } from '@shared/types';
 
-let settings: Pick<Settings, 'lite'> | null = null;
+let settings: Settings | null = null;
 let battery = false;
 const listeners = new Set<() => void>();
 const tell = () => { for (const l of listeners) l(); };
 
-export function setLite(s: Pick<Settings, 'lite'> | null): void { settings = s; tell(); }
+export function setLite(s: Settings | null): void { settings = s; tell(); }
 export function setBattery(on: boolean): void { battery = on; tell(); }
 export const isOff = (f: LiteFeature) => liteOff(settings, f);
 export const onBattery = () => battery;
+/** 1.2.1: the rest of the settings, for parts of the screen far from the shell (the mini player). */
+export const appSettings = () => settings;
+export const GOTO_EVENT = 'pixhaven:goto';
+/** 1.2.1: back to a tab from far away (the mini player's "Back to the video"). */
+export const gotoPage = (page: string) => window.dispatchEvent(new CustomEvent(GOTO_EVENT, { detail: page }));
 
 /** Re-draws when Light mode or the power source changes. */
 export function useLite(): { off: (f: LiteFeature) => boolean; battery: boolean } {

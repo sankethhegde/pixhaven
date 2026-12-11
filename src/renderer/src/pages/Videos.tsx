@@ -8,6 +8,7 @@ import { api, errorText, fmtBytes } from '../api';
 import { MediaGrid } from '../components/MediaGrid';
 import { DetailsCard, useDetailsOpen } from '../components/DetailsCard';
 import { WatchPage } from '../components/WatchPage';
+import { gotoPage } from '../lite';
 import { FilterBar, NO_FILTER, filterActive } from '../components/Tags';
 import { Button, Icon, Notice, Segmented } from '../components/ui';
 import * as T from '../tags';
@@ -186,7 +187,7 @@ export function Videos({ active }: { active: boolean }) {
     <>
     {isWatching && (
       <div className="h-full">
-        <WatchPage items={shown} index={watching!} infos={infos.current} title="Videos" active={active}
+        <WatchPage items={shown} index={watching!} infos={infos.current} title="Videos" active={active} onReturn={() => gotoPage('videos')}
           onIndex={setWatching} onClose={() => { const e = shown[watching!]; setWatching(null); if (e) { setSelected(new Set([e.path])); anchor.current = watching; } }} />
       </div>
     )}

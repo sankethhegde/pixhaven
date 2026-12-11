@@ -282,6 +282,8 @@ interface Api {
   cancelJob(id: string): Promise<void>;
   saveResult(req: { jobId: string; itemId: string; item: JobItem; saveAs: boolean }): Promise<SaveResult>;
   showItem(p: string): Promise<void>;
+  restoreWindow(): Promise<void>;   // 1.2.1
+  pipAgain(): Promise<void>;
   openPath(p: string): Promise<string>;
   openMedia(title?: string): Promise<string[]>;
   copyText(t: string): Promise<void>;

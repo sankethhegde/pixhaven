@@ -28,6 +28,9 @@ const DEFAULTS: Settings = {
   library: { showSystem: false, view: 'grid', size: 'm', sortBy: 'name', sortDesc: false, type: 'all', lastDir: null, dbPath: null, watched: [], writeToFiles: true },
   lite: { on: false, keep: ['watch', 'updates', 'attic'] },
   background: { path: null, blur: 18, dim: 55 },
+  look: 'lumen',
+  miniPlayer: true,
+  pipOnMinimize: false,
   version: SETTINGS_VERSION,
 };
 

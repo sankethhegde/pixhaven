@@ -218,6 +218,8 @@ const api = {
   onTidyScanned: listen('tidy:scanned'),
   onTidyApply: listen('tidy:apply-progress'),
   showItem: (p: string) => invoke('shell:showItem', p),
+  restoreWindow: () => invoke('app:restore'),
+  pipAgain: () => invoke('app:pipAgain'),
   openPath: (p: string) => invoke('shell:openPath', p),
   openMedia: (title?: string) => invoke('dialog:openMedia', title),
   copyText: (t: string) => invoke('shell:copyText', t),

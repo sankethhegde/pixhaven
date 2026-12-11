@@ -74,6 +74,10 @@ function createWindow(): void {
   // Links open in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  // 1.2.1: minimised while a video plays → it carries on in a small window on the desktop (picture-in-picture, which
+  // needs a user gesture: executeJavaScript's userGesture flag stands in for it). Back on screen, it comes back in.
+  win.on('minimize', () => { if (getSettings().pipOnMinimize) win?.webContents.executeJavaScript('window.__pixhavenPip?.(true)', true).catch(() => {}); });
+  win.on('restore', () => { win?.webContents.executeJavaScript('window.__pixhavenPip?.(false)', true).catch(() => {}); });
   if (!app.isPackaged) {
     win.webContents.on('before-input-event', (_e, input) => { if (input.key === 'F12') win?.webContents.toggleDevTools(); });
   }
@@ -652,8 +656,11 @@ handle('stats:dashboard', () => {
   let people = 0;
   try { people = (sort.getDb().prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number }).n; } catch { /* no faces yet */ }
   const labels = tags.labels().filter(l => !l.hidden && l.count > 0).sort((a, b) => b.count - a.count).slice(0, 8).map(l => ({ name: l.name, count: l.count, color: l.color }));
-  return { ...s, library: { photos: of('image').n, videos: of('video').n, bytes: of('image').bytes + of('video').bytes, people, watched: tags.tagStore().watchedPaths().length, drives: watch.status().length }, labels };
+  return { ...s, library: { photos: of('image').n, videos: of('video').n, bytes: of('image').bytes + of('video').bytes, people, watched: tags.tagStore().watchedPaths().length, drives: watch.status().length }, labels,
+    recent: privacy.entries(watch.newest(80)).filter(e => !e.hidden).slice(0, 24) };
 });
+handle('app:pipAgain', () => { if (win?.isMinimized() && getSettings().pipOnMinimize) win.webContents.executeJavaScript('window.__pixhavenPip?.(true)', true).catch(() => {}); });
+handle('app:restore', () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); });   // 1.2.1: back from the small window
 handle('player:watchedPaths', () => tags.tagStore().watchedPaths());                        // 1.1.4: Watched filter
 handle('player:setWatched', (p: string, on: boolean, d: number) => { tags.tagStore().setWatched(p, on, d); send('player:positions', { [p]: tags.tagStore().positions([p])[p] ?? null }); });
 handle('player:playing', (b: boolean) => { player.playing(b); watch.pause('player', b); });

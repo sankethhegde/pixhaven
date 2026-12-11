@@ -301,9 +301,12 @@ export default async function run(win, app) {
     check('clicking a video in Up next plays it', (await js(`${panel}.querySelector('[data-testid=watch-title]')?.innerText`)) === 'harbour.mp4');
     await tabClick(2);
     await sleep(500);
-    const pausedAway = await js(`(() => { const v = [...document.querySelectorAll('[data-tab-panel] [data-testid=watch-page] video')]; return v.length === 1 ? v[0].paused : 'videos: ' + v.length; })()`);
+    // 1.2.1: it carries on in the small player (Settings → Playing videos), and comes back into the page on return.
+    const away = await js(`(() => { const v = document.querySelectorAll('video[data-testid=player-video]'); const m = document.querySelector('[data-testid=mini-player]'); return v.length === 1 ? { mini: !!(m && m.contains(v[0])), playing: !v[0].paused } : 'videos: ' + v.length; })()`);
     await tabClick(1);
-    check('switching to another tab pauses the video', pausedAway === true, String(pausedAway));
+    await sleep(500);
+    const backInPage = await js(`!!document.querySelector('[data-tab-panel] [data-testid=watch-page] video') && !document.querySelector('[data-testid=mini-player]')`);
+    check('switching to another tab: the video plays on in the small player, and is back in the page on return', away?.mini === true && away?.playing === true && backInPage, JSON.stringify(away) + ' · back ' + backInPage);
     await key('Escape');
     await sleep(500);
     const selBack = await js(`[...${panel}.querySelectorAll('[role=option][aria-selected=true]')].map(e => e.dataset.path.split(/[\\\\/]/).pop())`);

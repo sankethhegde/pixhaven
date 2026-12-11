@@ -323,6 +323,11 @@ export class MediaIndex {
     return this.db.prepare('SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM files GROUP BY kind').all() as unknown as { kind: string; n: number; bytes: number }[];
   }
 
+  /** 1.2.1 Home: the newest photos and videos. */
+  newest(limit: number): MediaEntry[] {
+    return this.db.prepare('SELECT f.path, f.name, f.kind, f.size, f.mtime FROM files f JOIN roots r ON r.id = f.root WHERE r.offline = 0 ORDER BY f.mtime DESC LIMIT ?').all(limit) as unknown as MediaEntry[];
+  }
+
   /** Indexed files of this size (to find where a labelled file went). */
   bySize(size: number): FileRef[] {
     return this.db.prepare('SELECT path, size, mtime FROM files WHERE size = ?').all(size) as unknown as FileRef[];

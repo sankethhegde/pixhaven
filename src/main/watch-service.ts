@@ -397,3 +397,4 @@ export function query(q: WatchQuery): WatchResult {
 export const allVideos = (): MediaEntry[] => idx().query({ kind: 'video' }).items;
 /** 1.2.0 Home dashboard. */
 export const totals = () => idx().totals();
+export const newest = (n: number) => idx().newest(n);

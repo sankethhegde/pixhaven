@@ -1,12 +1,15 @@
 // 1.2.0 Home: a dashboard of the library — time spent in PixHaven, what was done with it, the photos and videos, the most
 // used labels and the videos to carry on with — plus the quick actions, Saver mode and how PixHaven looks.
+// 1.2.1: one layout per look (Settings → Appearance): Lumen (cards), Darkroom (big numbers and a contact sheet of the
+// newest photos) and Studio (a totals strip, a wall of recent photos and a side column). Same facts, same test ids.
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, fmtBytes, fmtClock } from '../api';
 import { Button, Icon, Toggle } from '../components/ui';
 import { liteOff } from '@shared/types';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { BackgroundPicker } from '../components/BackgroundPicker';
-import type { Dashboard, MediaInfo, RecentVideo, Settings } from '@shared/types';
+import { LookPicker } from '../components/LookPicker';
+import type { Dashboard, MediaEntry, MediaInfo, RecentVideo, Settings } from '@shared/types';
 
 interface Props {
   settings: Settings;
@@ -17,6 +20,7 @@ interface Props {
   onLibrary: () => void;
   onPlay: (path: string) => void;
   onSettingsPage: () => void;   // Saver mode's choices
+  onOpenFolder: (path: string) => void;   // 1.2.1: a recent photo: its folder in the Library
 }
 
 const num = (n: number) => n.toLocaleString();
@@ -27,7 +31,8 @@ export function fmtSpent(s: number): string {
 }
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export function Home({ settings, onSettings, onUpscale, onSort, onTidy, onLibrary, onPlay, onSettingsPage }: Props) {
+export function Home(props: Props) {
+  const { settings, onSettings, onUpscale, onSort, onTidy, onLibrary, onPlay, onSettingsPage } = props;
   const [d, setD] = useState<Dashboard | null>(null);
   const off = (f: Parameters<typeof liteOff>[1]) => liteOff(settings, f);
   const lite = settings.lite ?? { on: false, keep: [] };
@@ -43,6 +48,10 @@ export function Home({ settings, onSettings, onUpscale, onSort, onTidy, onLibrar
   const lib = d?.library;
   const pickUpscale = async () => { const p = await api.openImages(); if (p.length) onUpscale(p); };
   const pickSort = async () => { const f = await api.openFolder('Choose a folder of photos to sort'); if (f) onSort(f); };
+  const look = settings.look ?? 'lumen';
+  const shared: Shared = { d, off, pickUpscale, pickSort, lite, setLite };
+  if (look === 'darkroom') return <DarkroomHome {...props} {...shared} />;
+  if (look === 'studio') return <StudioHome {...props} {...shared} />;
 
   return (
     <div className="h-full overflow-auto">
@@ -99,7 +108,7 @@ export function Home({ settings, onSettings, onUpscale, onSort, onTidy, onLibrar
           </Card>
         </div>
 
-        <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
+        <div className="grid gap-4 grid-cols-1 lg:grid-cols-2 items-start">
           {/* 1.1.2 Saver mode (was "Light mode"): only what you chose in Settings runs, so PixHaven uses less of the computer. */}
           <div className={`rounded-2xl border p-5 flex items-center gap-4 shadow-[var(--glow)] ${lite.on ? 'border-accent/50 bg-accent-soft' : 'border-line bg-panel'}`} data-testid="lite-card">
             <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${lite.on ? 'bg-accent text-accent-fg' : 'bg-panel-2 text-muted'}`}><Icon name="leaf" size={20} /></div>
@@ -117,9 +126,271 @@ export function Home({ settings, onSettings, onUpscale, onSort, onTidy, onLibrar
               <div className="font-semibold">Appearance</div>
               <ThemeSwitch settings={settings} onSettings={onSettings} />
             </div>
+            <LookPicker settings={settings} onSettings={onSettings} compact />
             <BackgroundPicker settings={settings} compact />
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface Shared {
+  d: Dashboard | null;
+  off: (f: Parameters<typeof liteOff>[1]) => boolean;
+  pickUpscale: () => Promise<void>;
+  pickSort: () => Promise<void>;
+  lite: NonNullable<Settings['lite']>;
+  setLite: (on: boolean) => Promise<void>;
+}
+
+/** Saver mode and Appearance, at the bottom of every layout. */
+function SaverAndLook({ settings, onSettings, onSettingsPage, lite, setLite, flat = false }: Props & Shared & { flat?: boolean }) {
+  const box = flat ? 'rounded-xl border p-4' : 'rounded-2xl border p-5 shadow-[var(--glow)]';
+  return (
+    <div className="grid gap-4 grid-cols-1 lg:grid-cols-2 items-start">
+      <div className={`${box} flex items-center gap-4 ${lite.on ? 'border-accent/50 bg-accent-soft' : 'border-line bg-panel'}`} data-testid="lite-card">
+        <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${lite.on ? 'bg-accent text-accent-fg' : 'bg-panel-2 text-muted'}`}><Icon name="leaf" size={20} /></div>
+        <div className="flex-1 min-w-0">
+          <div className="font-semibold">Saver mode {lite.on ? 'is on' : 'is off'}</div>
+          <div className="text-sm text-muted">{lite.on
+            ? `Only what you chose runs: ${lite.keep.length ? `${lite.keep.length} feature${lite.keep.length === 1 ? '' : 's'} besides browsing and playing` : 'browsing and playing only'}. The rest is switched off and uses nothing.`
+            : 'Everything works. Switch it on to run only the features you choose, so PixHaven uses less of the computer.'}
+            {' '}<button className="text-accent hover:underline" onClick={onSettingsPage}>Choose features</button></div>
+        </div>
+        <Toggle checked={lite.on} onChange={v => void setLite(v)} label="Saver mode" />
+      </div>
+      <div className={`${box} border-line bg-panel space-y-4`} data-testid="home-appearance">
+        <div className="flex items-center justify-between gap-3">
+          <div className="font-semibold">Appearance</div>
+          <ThemeSwitch settings={settings} onSettings={onSettings} />
+        </div>
+        <LookPicker settings={settings} onSettings={onSettings} compact />
+        <BackgroundPicker settings={settings} compact />
+      </div>
+    </div>
+  );
+}
+
+const DONE: { key: (d: Dashboard) => number; label: string }[] = [
+  { key: d => d.counts.upscaled, label: 'Images upscaled' },
+  { key: d => d.counts.sorted, label: 'Photos sorted by person' },
+  { key: d => d.counts.tidied + d.counts.dupesRemoved, label: 'Tidied up or set aside' },
+  { key: d => d.counts.converted, label: 'Videos converted or edited' },
+  { key: d => d.counts.generated, label: 'Images generated' },
+  { key: d => d.counts.wallpapers, label: 'Wallpapers set' },
+];
+
+/** Thumbnails for the newest photos and videos. */
+function useThumbs(list: MediaEntry[] | undefined): Record<string, MediaInfo> {
+  const [thumbs, setThumbs] = useState<Record<string, MediaInfo>>({});
+  const key = (list ?? []).map(e => e.path).join('|');
+  useEffect(() => {
+    if (!list?.length) return;
+    const want = new Set(list.map(e => e.path));
+    const add = (i: MediaInfo[]) => { const mine = i.filter(x => want.has(x.path)); if (mine.length) setThumbs(t => { const n = { ...t }; for (const x of mine) n[x.path] = x; return n; }); };
+    const off = api.onLibThumb(i => add([i]));
+    api.lib.thumbs(list.map(e => ({ path: e.path, size: e.size, mtime: e.mtime }))).then(add).catch(() => {});
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return thumbs;
+}
+
+/** One recent photo or video: a video plays, a photo opens its folder in the Library. */
+function RecentTile({ e, info, onPlay, onOpenFolder, className = '', square = false }: { e: MediaEntry; info?: MediaInfo; onPlay: (p: string) => void; onOpenFolder: (p: string) => void; className?: string; square?: boolean }) {
+  return (
+    <button onClick={() => (e.kind === 'video' ? onPlay(e.path) : onOpenFolder(e.path))} title={e.name} data-recent-media={e.name}
+      className={`group relative overflow-hidden bg-panel-2 flex items-center justify-center ${square ? '' : 'rounded-[3px]'} ${className}`}>
+      {info?.thumb ? <img src={info.thumb} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" draggable={false} />
+        : <Icon name={e.kind === 'video' ? 'video' : 'image'} size={22} className="text-muted" />}
+      {e.kind === 'video' && info?.duration ? <span className="absolute right-1.5 bottom-1.5 text-[11px] px-1.5 rounded bg-black/65 text-white tabular">{fmtClock(info.duration)}</span> : null}
+      <span className="absolute inset-0 ring-1 ring-inset ring-white/0 group-hover:ring-white/30 transition" />
+    </button>
+  );
+}
+
+// ---------------- Darkroom ----------------
+function DarkroomHome(p: Props & Shared) {
+  const { d, off, pickUpscale, pickSort, onTidy, onLibrary, onPlay, onOpenFolder } = p;
+  const lib = d?.library;
+  const recent = d?.recent.slice(0, 5) ?? [];
+  const thumbs = useThumbs(recent);
+  const days = d?.time.days ?? [];
+  const max = Math.max(1, ...days.map(x => x.seconds));
+  const week = d?.time.week ?? 0;
+  const btn = 'h-10 px-4 rounded-[10px] border font-medium flex items-center gap-2 transition';
+  return (
+    <div className="h-full overflow-auto">
+      <div className="max-w-[1320px] mx-auto px-10 py-9 space-y-6">
+        <section className="grid gap-8 items-center grid-cols-1 xl:grid-cols-[1fr_minmax(0,540px)]">
+          <div className="min-w-0">
+            <h1 className="font-display font-semibold text-[clamp(44px,5.2vw,68px)] leading-[.95] tracking-[-0.035em] tabular" data-testid="home-hero">
+              {lib ? num(lib.photos) : '–'} photo{lib?.photos === 1 ? '' : 's'}<br /><span className="text-muted font-normal">and {lib ? num(lib.videos) : '–'} video{lib?.videos === 1 ? '' : 's'}</span>
+            </h1>
+            <p className="text-muted mt-4 text-[15px]" data-testid="home-summary">
+              {!lib ? 'Counting your photos and videos…'
+                : lib.photos + lib.videos === 0 ? 'Add a drive or folder in Videos or Library and your photos and videos show up here.'
+                : `${num(lib.photos)} photo${lib.photos === 1 ? '' : 's'} and ${num(lib.videos)} video${lib.videos === 1 ? '' : 's'}: ${fmtBytes(lib.bytes || 0)} in ${lib.drives} watched folder${lib.drives === 1 ? '' : 's'}${lib.people ? `, ${num(lib.people)} people recognised` : ''}.`}
+            </p>
+            <div className="flex flex-wrap gap-2 mt-6">
+              {!off('upscale') && <button className={`${btn} bg-accent text-accent-fg border-accent hover:brightness-110`} onClick={() => void pickUpscale()}><Icon name="sparkle" size={16} />Upscale images</button>}
+              {!off('sort') && <button className={`${btn} bg-panel-2 border-line hover:border-muted/40`} onClick={() => void pickSort()}><Icon name="people" size={16} />Sort by person</button>}
+              {!off('tidy') && <button className={`${btn} bg-panel-2 border-line hover:border-muted/40`} onClick={() => onTidy('dupes')}><Icon name="broom" size={16} />Tidy up</button>}
+              <button className={`${btn} bg-panel-2 border-line hover:border-muted/40`} onClick={onLibrary}><Icon name="library" size={16} />Open Library</button>
+            </div>
+          </div>
+          {/* a contact sheet of the newest photos and videos */}
+          {recent.length > 0 && (
+            <div className="grid grid-cols-[2fr_1fr_1fr] grid-rows-[repeat(2,minmax(0,118px))] gap-1.5 p-2.5 bg-[#0c0a08] rounded-md shadow-[0_30px_60px_-30px_#000]" data-testid="contact-sheet" aria-label="Newest photos and videos">
+              {recent.map((e, i) => <RecentTile key={e.path} e={e} info={thumbs[e.path]} onPlay={onPlay} onOpenFolder={onOpenFolder} className={i === 0 ? 'row-span-2' : ''} />)}
+            </div>
+          )}
+        </section>
+
+        <div className="grid gap-5 grid-cols-1 lg:grid-cols-2 xl:grid-cols-[1fr_1fr_minmax(300px,340px)]">
+          <DCard title="Time in PixHaven" aside="this week" testid="home-time">
+            <div className="flex items-end gap-5 mt-3">
+              <div className="font-display font-semibold text-[44px] leading-none tracking-[-0.03em] tabular whitespace-nowrap">
+                {Math.floor(week / 3600)}<em className="not-italic text-xl text-muted ml-0.5 mr-2">h</em>{Math.floor(week / 60) % 60}<em className="not-italic text-xl text-muted ml-0.5">m</em>
+              </div>
+              <div className="flex-1 min-w-0" aria-label="Last 7 days">
+                <div className="flex items-end gap-1.5 h-14">
+                  {days.map((x, i) => <div key={x.day} title={`${x.day}: ${fmtSpent(x.seconds)}`} className={`flex-1 rounded-t-[3px] rounded-b-[1px] ${i === days.length - 1 ? 'bg-accent' : 'bg-[color-mix(in_srgb,var(--muted)_28%,transparent)]'}`} style={{ height: `${Math.max(8, (x.seconds / max) * 100)}%` }} />)}
+                </div>
+                <div className="flex gap-1.5 mt-1">{days.map((x, i) => <span key={x.day} className="flex-1 text-center text-[10.5px] text-muted">{i === days.length - 1 ? 'Today' : DAY[new Date(x.day + 'T12:00').getDay()]}</span>)}</div>
+              </div>
+            </div>
+            <div className="flex gap-6 mt-4 text-[13px] text-muted">
+              <span>Today <b className="text-fg font-semibold tabular" data-testid="time-today">{fmtSpent(d?.time.today ?? 0)}</b></span>
+              <span>This week <b className="text-fg font-semibold tabular">{fmtSpent(week)}</b></span>
+              <span>All time <b className="text-fg font-semibold tabular">{fmtSpent(d?.time.all ?? 0)}</b></span>
+            </div>
+          </DCard>
+          <DCard title="Library" testid="home-library">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 mt-3">
+              <DStat v={lib ? num(lib.watched) : '–'} l="videos watched" />
+              <DStat v={lib ? num(Math.max(0, lib.videos - lib.watched)) : '–'} l="not watched yet" />
+              <DStat v={lib ? num(lib.people) : '–'} l="people" />
+              <DStat v={lib ? fmtBytes(lib.bytes || 0) : '–'} l="storage" />
+            </div>
+            <div className="h-1.5 rounded-full bg-panel-2 mt-4 overflow-hidden" role="meter" aria-label="Videos watched" aria-valuemin={0} aria-valuemax={lib?.videos || 1} aria-valuenow={lib?.watched ?? 0}>
+              <div className="h-full bg-accent" style={{ width: `${lib && lib.videos ? Math.min(100, (lib.watched / lib.videos) * 100) : 0}%` }} />
+            </div>
+          </DCard>
+          <DCard title="Done with PixHaven" aside={d?.since ? `since ${new Date(d.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : 'all time'} testid="home-done" className="xl:row-span-2">
+            <div className="mt-2">
+              {DONE.map(x => (
+                <div key={x.label} className="flex justify-between py-[9px] border-b border-dashed border-line last:border-0 text-[13.5px]">
+                  <span className="text-fg/85">{x.label}</span><b className="font-semibold tabular">{d ? num(x.key(d)) : '–'}</b>
+                </div>
+              ))}
+            </div>
+          </DCard>
+          <DCard title="Continue watching" testid="home-recent" className="lg:col-span-2">
+            <RecentVideos onPlay={onPlay} />
+          </DCard>
+          <DCard title="Top labels" aside="hidden labels left out" testid="home-labels" className="xl:col-start-3">
+            {!d ? null : !d.labels.length ? <p className="text-sm text-muted mt-3">No labels yet. The ones you use most show up here.</p> : (
+              <div className="flex flex-wrap gap-2 mt-3" data-testid="top-labels">
+                {d.labels.map(l => <span key={l.name} className="px-3 py-1.5 rounded-full bg-panel-2 border border-line text-[13.5px]"><span>{l.name}</span>{'\n'}<b className="text-accent font-semibold ml-1.5 tabular">{num(l.count)}</b></span>)}
+              </div>
+            )}
+          </DCard>
+        </div>
+        <SaverAndLook {...p} />
+      </div>
+    </div>
+  );
+}
+function DCard({ title, aside, testid, className = '', children }: { title: string; aside?: string; testid?: string; className?: string; children: ReactNode }) {
+  return (
+    <section className={`rounded-[14px] border border-line bg-panel px-5 py-[18px] min-w-0 ${className}`} data-testid={testid}>
+      <h2 className="font-display font-semibold text-[15px] flex justify-between items-baseline gap-3"><span>{title}</span>{aside && <small className="font-sans font-normal text-xs text-muted">{aside}</small>}</h2>
+      {children}
+    </section>
+  );
+}
+const DStat = ({ v, l }: { v: string; l: string }) => <div className="min-w-0"><div className="font-display font-semibold text-2xl tracking-[-0.02em] tabular truncate">{v}</div><div className="text-[12.5px] text-muted">{l}</div></div>;
+
+// ---------------- Studio ----------------
+function StudioHome(p: Props & Shared) {
+  const { d, off, pickUpscale, pickSort, onLibrary, onPlay, onOpenFolder } = p;
+  const lib = d?.library;
+  const recent = d?.recent ?? [];
+  const thumbs = useThumbs(recent);
+  const days = d?.time.days14 ?? [];
+  const max = Math.max(1, ...days.map(x => x.seconds));
+  const kpi = (v: string, l: ReactNode, testid?: string) => (
+    <div className="px-6 py-4 border-r border-line last:border-0 min-w-0" data-testid={testid}><b className="block text-[26px] font-semibold tracking-[-0.02em] tabular truncate">{v}</b><span className="text-[12.5px] text-muted">{l}</span></div>
+  );
+  return (
+    <div className="h-full flex flex-col min-h-0">
+      <div className="h-[52px] shrink-0 border-b border-line flex items-center gap-3 px-6">
+        <h1 className="text-[15px] font-semibold tracking-normal">Home</h1>
+        <span className="text-[13px] text-muted truncate" data-testid="home-summary">
+          {!lib ? 'Counting your photos and videos…' : lib.photos + lib.videos === 0 ? 'Add a drive or folder in Videos or Library and your photos and videos show up here.'
+            : `${num(lib.photos)} photo${lib.photos === 1 ? '' : 's'} and ${num(lib.videos)} video${lib.videos === 1 ? '' : 's'} in ${lib.drives} watched folder${lib.drives === 1 ? '' : 's'}`}
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <Button className="!h-8" onClick={onLibrary}><Icon name="library" size={15} />Open Library</Button>
+          {!off('tidy') && <Button className="!h-8" onClick={() => p.onTidy('dupes')}><Icon name="broom" size={15} />Tidy up</Button>}
+          {!off('sort') && <Button className="!h-8" onClick={() => void pickSort()}><Icon name="people" size={15} />Sort by person</Button>}
+          {!off('upscale') && <Button className="!h-8" variant="primary" onClick={() => void pickUpscale()}><Icon name="sparkle" size={15} />Upscale images</Button>}
+        </div>
+      </div>
+      <div className="grid grid-cols-5 border-b border-line shrink-0" data-testid="home-library">
+        {kpi(lib ? num(lib.photos) : '–', 'Photos')}
+        {kpi(lib ? num(lib.videos) : '–', <>Videos <span className="text-accent ml-1">{lib ? num(lib.watched) : 0} watched</span></>)}
+        {kpi(lib ? num(lib.people) : '–', 'People')}
+        {kpi(lib ? fmtBytes(lib.bytes || 0) : '–', `In ${lib?.drives ?? 0} watched folder${lib?.drives === 1 ? '' : 's'}`)}
+        {kpi(fmtSpent(d?.time.week ?? 0), <>This week <span className="text-accent ml-1" data-testid="time-today">{fmtSpent(d?.time.today ?? 0)} today</span></>)}
+      </div>
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_380px] overflow-auto lg:overflow-hidden">
+        <div className="min-h-0 lg:overflow-y-auto px-6 py-5 space-y-6">
+          <section>
+            <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Added recently</h2><button className="text-[12.5px] text-accent hover:underline" onClick={onLibrary}>Open Library</button></div>
+            {!d ? null : !recent.length ? <p className="text-sm text-muted mt-3">Nothing here yet. Add a drive or folder in Videos or Library.</p> : (
+              <div className="grid grid-cols-4 xl:grid-cols-6 auto-rows-[minmax(0,120px)] xl:auto-rows-[minmax(0,140px)] gap-1 mt-3" data-testid="recent-wall" aria-label="Newest photos and videos">
+                {recent.map((e, i) => <RecentTile key={e.path} e={e} info={thumbs[e.path]} onPlay={onPlay} onOpenFolder={onOpenFolder} square className={i === 0 ? 'col-span-2 row-span-2' : ''} />)}
+              </div>
+            )}
+          </section>
+          <section data-testid="home-recent">
+            <h2 className="text-sm font-semibold">Continue watching</h2>
+            <RecentVideos onPlay={onPlay} />
+          </section>
+          <SaverAndLook {...p} flat />
+        </div>
+        <aside className="min-h-0 lg:overflow-y-auto border-l border-line px-6 py-5 space-y-6">
+          <section data-testid="home-time">
+            <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Time in PixHaven</h2><span className="text-xs text-muted">last 14 days</span></div>
+            <div className="flex items-end gap-[5px] h-[90px] mt-3 border-b border-line" aria-label="Last 14 days">
+              {days.map((x, i) => <i key={x.day} title={`${x.day}: ${fmtSpent(x.seconds)}`} className={`flex-1 rounded-t-[2px] ${i === days.length - 1 ? 'bg-accent' : 'bg-[color-mix(in_srgb,var(--muted)_30%,transparent)]'}`} style={{ height: `${Math.max(4, (x.seconds / max) * 100)}%` }} />)}
+            </div>
+            <div className="flex justify-between text-[11px] text-muted mt-1"><span>{days[0] ? new Date(days[0].day + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''}</span><span>Today</span></div>
+            <div className="flex justify-between text-[13px] mt-3 text-muted"><span>today <b className="text-fg font-medium">{fmtSpent(d?.time.today ?? 0)}</b></span><span>This week <b className="text-fg font-medium">{fmtSpent(d?.time.week ?? 0)}</b></span><span>All time <b className="text-fg font-medium">{fmtSpent(d?.time.all ?? 0)}</b></span></div>
+          </section>
+          <section data-testid="home-done">
+            <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Done with PixHaven</h2><span className="text-xs text-muted">all time</span></div>
+            <table className="w-full mt-2 text-[13.5px]"><tbody>
+              {DONE.map(x => <tr key={x.label} className="border-b border-line/70"><td className="py-[7px] text-fg/85">{x.label}</td><td className="py-[7px] text-right font-medium tabular">{d ? num(x.key(d)) : '–'}</td></tr>)}
+            </tbody></table>
+          </section>
+          <section data-testid="home-labels">
+            <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Top labels</h2><span className="text-xs text-muted">hidden labels left out</span></div>
+            {!d ? null : !d.labels.length ? <p className="text-sm text-muted mt-3">No labels yet. The ones you use most show up here.</p> : (
+              <div className="mt-3 space-y-1.5" data-testid="top-labels">
+                {d.labels.map(l => (
+                  <div key={l.name} className="relative flex justify-between px-2.5 py-[5px] text-[12.5px]">
+                    <i className="absolute inset-y-0 left-0 rounded bg-accent/15" style={{ width: `${Math.max(12, (l.count / d.labels[0].count) * 100)}%` }} />
+                    <span className="relative font-medium truncate">{l.name}</span><span className="relative text-muted tabular">{num(l.count)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </aside>
       </div>
     </div>
   );

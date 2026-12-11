@@ -11,6 +11,7 @@ import { FolderTree } from '../components/FolderTree';
 import { MediaGrid } from '../components/MediaGrid';
 import { Viewer } from '../components/Viewer';
 import { WatchPage } from '../components/WatchPage';
+import { gotoPage } from '../lite';
 import { FilterBar, ManageLabels, NO_FILTER, TagEditor, filterActive, noun, originText } from '../components/Tags';
 import { ShortcutsDialog } from '../components/Shortcuts';
 import { MoveDialog } from '../components/MoveDialog';
@@ -40,6 +41,7 @@ interface Props {
   onState?: (s: { dir: string | null; title: string }) => void;   // for the tab's name
   epoch?: number;                    // another tab changed files: show this folder again
   onChanged?: () => void;            // this tab moved, copied, renamed or made something
+  onShowTab?: () => void;            // 1.2.1: make this Library tab the open one (the small player's "Back to the video")
 }
 export type Clip = { mode: 'move' | 'copy'; paths: string[] };
 /** dataTransfer type of photos and videos dragged out of a Library grid (onto a tab). */
@@ -82,7 +84,7 @@ function shuffle<X>(list: X[]): X[] {
   return a;
 }
 
-export function Library({ settings, onSettings, active, initialDir, onConsumedInitial, initialPlay, onPlayed, onUpscale, onSort, onDescribe, onSimilar, onConvert, clip, onClip: setClip, startDir, onState, epoch = 0, onChanged }: Props) {
+export function Library({ settings, onSettings, active, initialDir, onConsumedInitial, initialPlay, onPlayed, onUpscale, onSort, onDescribe, onSimilar, onConvert, clip, onClip: setClip, startDir, onState, epoch = 0, onChanged, onShowTab }: Props) {
   const lib = settings.library;
   const { labels, playlists, version } = T.useTags();
   const [drives, setDrives] = useState<DriveInfo[]>([]);
@@ -572,7 +574,7 @@ export function Library({ settings, onSettings, active, initialDir, onConsumedIn
       {watch && (
         <div className="flex-1 min-w-0 min-h-0">
           <WatchPage key={watch.key} items={watch.items} index={watch.index} infos={infos.current} title={watch.title} playlist={watch.playlist}
-            active={active} onIndex={watch.onIndex} onClose={watch.onClose} />
+            active={active} onIndex={watch.onIndex} onClose={watch.onClose} onReturn={() => { onShowTab?.(); gotoPage('library'); }} />
         </div>
       )}
       {/* Kept while a video is watched (hidden): back in the folder, the scroll position and selection are as left. */}

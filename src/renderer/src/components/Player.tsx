@@ -18,7 +18,15 @@ interface Props {
   playlist?: string;          // v2.1 (PLAY-08): playing a playlist; it goes on to the next video by itself
   embedded?: boolean;         // 1.0.5: inside the Library's watch page instead of over the whole window
   active?: boolean;           // embedded: its tab and page are on screen (keys go to it; hidden, it pauses)
+  mini?: boolean;             // 1.2.1: playing on in the small player while another tab is open
+  onMiniBack?: () => void;    // the small player's "Back to the video"
+  onMiniClose?: () => void;   // the small player's close: pause and put it away
+  onPlayingChange?: (playing: boolean) => void;
 }
+
+/** 1.2.1: only one video plays at a time; a player that starts tells the others. */
+const PLAY_EVENT = 'pixhaven:play';
+let playerIds = 0;
 
 let capsCache: PlayerCaps | null = null;
 /** What this computer's built-in player decodes (asked once). */
@@ -37,7 +45,8 @@ export function playerCaps(): PlayerCaps {
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
-export function Player({ items, index, infos, onIndex, onClose, playlist, embedded = false, active = true }: Props) {
+export function Player({ items, index, infos, onIndex, onClose, playlist, embedded = false, active = true, mini = false, onMiniBack, onMiniClose, onPlayingChange }: Props) {
+  const [id] = useState(() => ++playerIds);
   const item = items[index];
   const video = useRef<HTMLVideoElement>(null);
   const shell = useRef<HTMLDivElement>(null);
@@ -233,7 +242,17 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   useEffect(() => { if (resumedAt === null) return; const h = setTimeout(() => setResumedAt(null), 10000); return () => clearTimeout(h); }, [resumedAt]);
 
   // Embedded in a tab or page that is no longer on screen: pause (it would keep playing unseen).
-  useEffect(() => { if (!active) video.current?.pause(); }, [active]);
+  // 1.2.1: unless it carries on in the small player (WatchPage decides).
+  useEffect(() => { if (!active && !mini) video.current?.pause(); }, [active, mini]);
+  useEffect(() => {
+    // Another video started: this one pauses, and the small player (if it is in it) goes away.
+    const other = (e: Event) => { if ((e as CustomEvent<number>).detail === id) return; video.current?.pause(); if (miniRef.current) miniRef.current(); };
+    window.addEventListener(PLAY_EVENT, other);
+    return () => window.removeEventListener(PLAY_EVENT, other);
+  }, [id]);
+  const miniRef = useRef<(() => void) | null>(null);
+  miniRef.current = mini ? onMiniClose ?? null : null;
+  useEffect(() => { onPlayingChange?.(!paused); }, [paused, onPlayingChange]);
 
   // ---- keyboard (PLAY-04) ----
   useEffect(() => {
@@ -313,10 +332,12 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   const btn = 'h-9 min-w-9 px-2 rounded-lg hover:bg-white/15 flex items-center justify-center gap-1 text-sm';
 
   return (
-    <div ref={shell} className={`${embedded ? 'relative w-full h-full' : 'fixed inset-0 z-40'} bg-black text-white flex flex-col select-none overflow-hidden ${idle ? 'cursor-none' : ''}`}
-      role={embedded ? 'region' : 'dialog'} aria-label={`Player: ${item.name}`} onMouseMove={wake} data-embedded={embedded || undefined}>
+    <div ref={shell} className={`${embedded ? 'relative w-full h-full' : 'fixed inset-0 z-40'} bg-black text-white flex flex-col select-none overflow-hidden ${mini ? 'group/mini' : ''} ${idle && !mini ? 'cursor-none' : ''}`}
+      role={embedded ? 'region' : 'dialog'} aria-label={`Player: ${item.name}`} onMouseMove={wake} data-embedded={embedded || undefined} data-mini={mini || undefined}>
+      {mini && <MiniControls name={item.name} paused={paused} pct={duration ? Math.min(100, (now / duration) * 100) : 0} time={`${fmtClock(now)} / ${fmtClock(duration)}`}
+        onToggle={togglePlay} onBack={() => onMiniBack?.()} onClose={() => onMiniClose?.()} onNext={next >= 0 ? () => onIndex(next) : undefined} />}
       {/* top bar */}
-      <div className={`absolute top-0 inset-x-0 z-10 flex items-center gap-3 px-4 h-14 bg-gradient-to-b from-black/80 to-transparent transition-opacity ${idle ? 'opacity-0' : ''}`}>
+      <div className={`${mini ? 'hidden' : ''} absolute top-0 inset-x-0 z-10 flex items-center gap-3 px-4 h-14 bg-gradient-to-b from-black/80 to-transparent transition-opacity ${idle ? 'opacity-0' : ''}`}>
         {/* v2.11: back arrow on the left (leaves full screen first), close on the right */}
         <button onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else onClose(); }} className={btn}
           aria-label="Back to the list" title={full ? 'Leave full screen' : 'Back to the list'}><Icon name="back" /></button>
@@ -334,11 +355,11 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
       </div>
 
       {/* picture */}
-      <div className="flex-1 min-h-0 relative flex items-center justify-center" onClick={() => { if (menu) setMenu(null); else togglePlay(); }} onDoubleClick={toggleFull}>
+      <div className="flex-1 min-h-0 relative flex items-center justify-center" onClick={() => { if (mini) return; if (menu) setMenu(null); else togglePlay(); }} onDoubleClick={() => { if (mini) onMiniBack?.(); else toggleFull(); }}>
         {stream && (
           <video ref={video} key={stream.url} src={stream.url} autoPlay={wantPlay && resume === null} className="max-w-full max-h-full w-full h-full object-contain" data-testid="player-video"
             onTimeUpdate={() => { catchUp(); setNow(pendingSeek.current ?? timeNow()); if (pendingSeek.current === null) { lastTime.current = timeNow(); savePos(); } }}
-            onPlay={() => { if (pendingSeek.current === null || wantPlayRef.current) setPaused(false); void api.player.playing(true); }}
+            onPlay={() => { if (pendingSeek.current === null || wantPlayRef.current) setPaused(false); void api.player.playing(true); window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: id })); }}
             onPause={() => { setPaused(true); if (pendingSeek.current === null) savePos(true); void api.player.playing(false); }}
             onWaiting={() => setWaiting(true)} onPlaying={() => setWaiting(false)} onCanPlay={() => setWaiting(false)}
             onLoadedMetadata={onLoaded} onProgress={catchUp} onError={() => void onMediaError()}
@@ -350,13 +371,13 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
           <div className="absolute h-10 w-10 rounded-full border-2 border-white/70 border-t-transparent animate-spin" aria-label="Loading" />
         )}
         {error && <div className="absolute max-w-md text-center text-sm bg-black/70 rounded-lg px-4 py-3" role="alert">{error}</div>}
-        {cue && (
+        {cue && !mini && (
           <div className={`absolute inset-x-0 flex justify-center pointer-events-none px-8 transition-all ${idle ? 'bottom-10' : 'bottom-28'}`}>
             <div className="bg-black/70 rounded px-3 py-1 text-center text-[clamp(16px,2.4vw,30px)] leading-snug whitespace-pre-line" data-testid="player-subtitle">{cue.text}</div>
           </div>
         )}
         {/* 1.0.6: big middle controls, only while paused */}
-        {paused && stream && !error && resume === null && !skipping && (
+        {paused && !mini && stream && !error && resume === null && !skipping && (
           <div className="absolute inset-0 flex items-center justify-center gap-4 sm:gap-6 pointer-events-none" data-testid="center-controls">
             <CenterButton label="Previous video" title="Previous video (P)" size="md" disabled={prev < 0} onClick={() => prev >= 0 && onIndex(prev)}>
               <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
@@ -371,7 +392,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
             </CenterButton>
           </div>
         )}
-        {resumedAt !== null && (
+        {resumedAt !== null && !mini && (
           <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-full bg-black/75 backdrop-blur px-4 h-10 text-sm shadow-lg" onClick={e => e.stopPropagation()}
             role="status" data-testid="resumed">
             <span>Resumed at {fmtClock(resumedAt)}</span>
@@ -382,10 +403,10 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
 
       {/* Labels and stars beside the video: the window player, and (1.0.6) full screen again, where it fades with the
           controls. The watch page shows them under the video instead. */}
-      {moreOpen && (!embedded || full) && (
+      {moreOpen && !mini && (!embedded || full) && (
         <MoreLikeThis items={items} index={index} infos={infos} onIndex={onIndex} onClose={() => setMoreOpen(false)} faded={idle} onWake={wake} />
       )}
-      {tagsOpen && !moreOpen && (!embedded || full) && (
+      {tagsOpen && !mini && !moreOpen && (!embedded || full) && (
         <div className={`absolute z-20 top-16 right-3 w-80 max-h-[calc(100%-11rem)] overflow-y-auto rounded-2xl bg-black/75 backdrop-blur border border-white/10 p-4 space-y-4 transition-opacity ${idle ? 'opacity-0 pointer-events-none' : ''}`}
           onClick={e => e.stopPropagation()} onKeyDown={wake} onMouseMove={wake} aria-label="Labels and stars panel" data-tags-panel>
           <div className="flex items-center text-sm font-medium">Labels & stars
@@ -400,7 +421,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
       )}
 
       {/* controls (PLAY-02) */}
-      <div className={`absolute bottom-0 inset-x-0 z-10 px-4 pb-3 pt-10 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${idle ? 'opacity-0' : ''}`}>
+      <div className={`${mini ? 'hidden' : ''} absolute bottom-0 inset-x-0 z-10 px-4 pb-3 pt-10 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${idle ? 'opacity-0' : ''}`}>
         <div className="relative h-5 flex items-center cursor-pointer group" onMouseMove={onBarMove} onMouseLeave={() => setHover(null)} onClick={onBarClick}
           role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(now)} data-testid="player-seek">
           <div className="w-full h-1 group-hover:h-1.5 rounded-full bg-white/25 relative transition-all">
@@ -461,6 +482,35 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
           )}
           <button className={btn} onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} title="Full screen (F)"><Icon name="fit" /></button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** 1.2.1: the small player's own controls, shown on hover (and while paused): back to the video, close, play/pause, next. */
+function MiniControls({ name, paused, pct, time, onToggle, onBack, onClose, onNext }: { name: string; paused: boolean; pct: number; time: string; onToggle: () => void; onBack: () => void; onClose: () => void; onNext?: () => void }) {
+  const b = 'h-8 w-8 rounded-full bg-black/60 hover:bg-black/85 flex items-center justify-center';
+  return (
+    <div className={`absolute inset-0 z-20 flex flex-col justify-between transition-opacity ${paused ? 'opacity-100' : 'opacity-0 group-hover/mini:opacity-100 focus-within:opacity-100'}`} data-testid="mini-controls" onDoubleClick={e => { if (!(e.target as HTMLElement).closest("button")) onBack(); }}>
+      <div className="flex items-center gap-1.5 p-2 bg-gradient-to-b from-black/75 to-transparent">
+        <span className="flex-1 min-w-0 truncate text-xs font-medium" title={name}>{name}</span>
+        <button data-nodrag className={b} onClick={e => { e.stopPropagation(); onBack(); }} aria-label="Back to the video" title="Back to the video">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+        </button>
+        <button data-nodrag className={b} onClick={e => { e.stopPropagation(); onClose(); }} aria-label="Close the small player" title="Close (pauses the video)"><Icon name="x" size={15} /></button>
+      </div>
+      <div className="flex items-center justify-center gap-3">
+        <button data-nodrag className="h-12 w-12 rounded-full bg-black/60 hover:bg-black/85 flex items-center justify-center" onClick={e => { e.stopPropagation(); onToggle(); }} aria-label={paused ? 'Play' : 'Pause'}>
+          {paused ? <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+            : <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>}
+        </button>
+        {onNext && <button data-nodrag className={b} onClick={e => { e.stopPropagation(); onNext(); }} aria-label="Next video" title="Next video">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
+        </button>}
+      </div>
+      <div className="px-2.5 pb-2 bg-gradient-to-t from-black/75 to-transparent">
+        <div className="text-[11px] tabular-nums text-white/85 mb-1">{time}</div>
+        <div className="h-1 rounded-full bg-white/25"><div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} /></div>
       </div>
     </div>
   );

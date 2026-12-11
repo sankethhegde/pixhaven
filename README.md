@@ -268,6 +268,21 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   set the panels turn see-through (`html[data-bg]`). Settings `background { path, blur, dim }`.
 - **Saver mode (1.2.0):** "Light mode" is now called Saver mode on screen (it was easy to mix up with the Light theme);
   the setting is still `lite`.
+- **Three looks (1.2.1):** Settings → Appearance (and Home → Appearance) picks Lumen, Darkroom or Studio, each in light
+  and dark. Darkroom: warm walnut and amber, Bricolage Grotesque + IBM Plex Sans, a text sidebar with icons, Home with
+  big counts beside a contact sheet of the newest photos and a ledger of what was done. Studio: graphite and cyan, Geist,
+  square corners, a text sidebar with counts, Home with a totals strip, a wall of recent photos and a side column (time
+  over 14 days, done, labels). `:root[data-look]` in styles.css; settings `look`; `stats:dashboard` adds `recent`
+  and `time.days14`.
+- **Small player (1.2.1):** a video playing on a watch page (Videos or Library) keeps playing in a small player in a
+  corner when you go to another tab. Drag it to any corner (it snaps), drag its inner corner to resize (320–960 px,
+  remembered), double-click or "Back to the video" to return, × to pause and close. Only one video plays at a time.
+  The same `<video>` element moves between the page and the box, so nothing reloads. Settings → Playing videos →
+  "Small player when you change tabs" (on by default).
+- **Small window when minimised (1.2.1):** with it on (Settings → Playing videos, or the watch page's button),
+  minimising PixHaven moves the playing video into the browser's picture-in-picture window, always on top; restoring
+  brings it back, and its "back to tab" button shows PixHaven again (`renderer/pip.ts`, main `minimize`/`restore`).
+  Off by default.
 - **Build fix (1.1.5):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
   and the "n9.0-latest" name were gone, so the first 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
   newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with

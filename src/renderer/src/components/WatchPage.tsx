@@ -2,16 +2,20 @@
 // underneath, and "Up next" on the right with the other videos of the folder, view or playlist. Theatre makes the
 // video wider and moves Up next below it; Full screen is the player's own. The player is the usual one
 // (components/Player.tsx, embedded), so formats, subtitles, sound tracks, resume and shortcuts all work the same.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { MediaEntry, MediaInfo } from '@shared/types';
-import { api, fmtBytes, fmtClock } from '../api';
+import { fmtBytes, fmtClock } from '../api';
 import { Player } from './Player';
 import { VideoPeople } from './VideoPeople';
 import { Stars, TagEditor } from './Tags';
 import { Button, Icon } from './ui';
 import * as T from '../tags';
 import * as P from '../positions';
-import { useLite } from '../lite';
+import { appSettings, useLite } from '../lite';
+import { MiniFrame } from './MiniPlayer';
+import { SETTINGS_EVENT } from '../background';
+import { api } from '../api';
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
@@ -24,9 +28,33 @@ interface Props {
   playlist?: string;
   onIndex: (i: number) => void;
   onClose: () => void;               // back to the folder
+  onReturn?: () => void;             // 1.2.1: show this page again (the small player's "Back to the video")
 }
 
-export function WatchPage({ items, index, infos, title, active, playlist, onIndex, onClose }: Props) {
+export function WatchPage({ items, index, infos, title, active, playlist, onIndex, onClose, onReturn }: Props) {
+  // 1.2.1: going to another tab while the video plays moves the player into the small player (MiniPlayer.tsx). The
+  // player lives in its own element (host), moved between its place here and the small player, so it never restarts.
+  const [host] = useState(() => { const d = document.createElement('div'); d.style.cssText = 'width:100%;height:100%'; return d; });
+  const slot = useRef<HTMLDivElement>(null);
+  const miniInner = useRef<HTMLDivElement>(null);
+  const playing = useRef(false);
+  const onPlayingChange = useCallback((p: boolean) => { playing.current = p; }, []);
+  const [mini, setMini] = useState(false);
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    // eslint-disable-next-line react-hooks/refs
+    setMini(!active && playing.current && appSettings()?.miniPlayer !== false);
+  }
+  useLayoutEffect(() => {
+    const target = mini ? miniInner.current : slot.current;
+    if (target && host.parentElement !== target) target.appendChild(host);
+  }, [mini, host]);
+  const closeMini = useCallback(() => { host.querySelector('video')?.pause(); setMini(false); }, [host]);
+  // Read on every draw: useLite (below) re-draws when the settings change, here or in Settings.
+  const pip = appSettings()?.pipOnMinimize ?? false;
+  const setPip = async (on: boolean) => { const s = await api.setSettings({ pipOnMinimize: on }); window.dispatchEvent(new CustomEvent(SETTINGS_EVENT, { detail: s })); };
+
   const [theatre, setTheatreState] = useState(() => store.get('watch.theatre') === '1');
   const setTheatre = (t: boolean) => { setTheatreState(t); store.set('watch.theatre', t ? '1' : '0'); };
   const [, setTick] = useState(0);
@@ -135,6 +163,11 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /></svg>
             {theatre ? 'Normal view' : 'Theatre'}
           </Button>
+          <Button className="!h-8" variant={pip ? 'primary' : 'ghost'} onClick={() => void setPip(!pip)} aria-pressed={pip} data-testid="pip-toggle"
+            title={pip ? 'On: minimising PixHaven keeps the video playing in a small window on the desktop' : 'Off: minimising PixHaven leaves the video in here. Switch on to keep watching in a small window on the desktop'}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor" /></svg>
+            Small window when minimised
+          </Button>
           <Button className="!h-8" variant="ghost" title="Full screen (F)"
             onClick={() => void document.querySelector<HTMLElement>('[data-testid=watch-page] [data-embedded]')?.requestFullscreen()}><Icon name="fit" size={15} />Full screen</Button>
         </div>
@@ -144,7 +177,12 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
       <div ref={page} data-testid="watch-scroll" className={theatre ? 'flex-1 min-h-0 overflow-y-auto' : 'flex-1 min-h-0 flex gap-5 px-5 pt-4'}>
         <div className={theatre ? '' : 'flex-1 min-w-0 overflow-y-auto'}>
           <div className={theatre ? 'bg-black w-full h-[min(72vh,56.25vw)]' : 'w-full aspect-video max-h-[calc(100vh-15rem)] bg-black'}>
-            <Player embedded active={active} items={items} index={index} infos={infos} onIndex={onIndex} onClose={onClose} playlist={playlist} />
+            <div ref={slot} className="w-full h-full">
+              {mini && <div className="w-full h-full flex items-center justify-center text-sm text-white/60" data-testid="mini-placeholder">Playing in the small player</div>}
+            </div>
+            {createPortal(<Player embedded active={active} mini={mini} items={items} index={index} infos={infos} onIndex={onIndex} onClose={onClose} playlist={playlist}
+              onPlayingChange={onPlayingChange} onMiniClose={closeMini} onMiniBack={() => onReturn?.()} />, host)}
+            {mini && <MiniFrame inner={miniInner} title={item.name} />}
           </div>
           {theatre ? (
             <div className="flex gap-6 px-6 max-w-[1400px] mx-auto">
