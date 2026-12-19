@@ -23,6 +23,7 @@ interface Session {
   audio: number;
   subs: Map<string, { label: string; file: string; index: number | null; text: boolean }>;
   proc: ChildProcess | null;
+  streamError: string;          // 1.2.3 (PIX-8): what FFmpeg said when the last stream failed
 }
 const sessions = new Map<string, Session>();
 
@@ -40,7 +41,7 @@ function subtitleList(s: Session): SubtitleTrack[] {
 export async function open(file: string, caps: PlayerCaps): Promise<PlayInfo> {
   const probe = await probeMedia(file);
   const id = crypto.randomUUID();
-  const s: Session = { id, file, probe, caps, mode: 'direct', audio: 0, subs: new Map(), proc: null };
+  const s: Session = { id, file, probe, caps, mode: 'direct', audio: 0, subs: new Map(), proc: null, streamError: '' };
   probe.subs.forEach((t, n) => s.subs.set(`e${n}`, {
     label: [t.title, langName(t.language)].filter(Boolean).join(' · ') || `Track ${n + 1}`, file, index: t.index, text: t.text,
   }));
@@ -179,7 +180,7 @@ export async function serveStream(url: URL): Promise<Response> {
   s.proc = proc;
   let err = '';
   proc.stderr.on('data', d => { if (err.length < 2000) err += d; });
-  proc.on('close', code => { if (code && !proc.killed) log('warn', `Stream of ${path.basename(s.file)} ended with ${code}: ${err.trim().slice(-300)}`); });
+  proc.on('close', code => { if (code && !proc.killed) { s.streamError = err.trim(); log('warn', `Stream of ${path.basename(s.file)} ended with ${code}: ${err.trim().slice(-300)}`); } });
   // toWeb() keeps backpressure: when the player has enough buffered, FFmpeg waits instead of filling memory.
   // When the player drops the stream (seek, track change, closed), the pipe closes and FFmpeg is stopped.
   proc.stdout.on('close', () => { if (proc.exitCode === null) proc.kill(); });
@@ -187,3 +188,6 @@ export async function serveStream(url: URL): Promise<Response> {
   const body = Readable.toWeb(proc.stdout) as unknown as ReadableStream;
   return new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' } });
 }
+
+/** 1.2.3 (PIX-8): what FFmpeg said when this video's last stream failed (empty when it did not). */
+export const streamError = (id: string): string => sessions.get(id)?.streamError ?? '';

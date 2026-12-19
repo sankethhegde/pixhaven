@@ -78,7 +78,7 @@ export function pickEncoder(): Promise<string> {
   return encoderPick;
 }
 
-function encoderArgs(e: string, fps: number): string[] {
+export function encoderArgs(e: string, fps: number): string[] {
   const gop = String(Math.max(12, Math.round(fps * 2)));
   switch (e) {
     case 'h264_qsv': return ['-c:v', e, '-preset', 'veryfast', '-global_quality', '24', '-look_ahead', '0', '-g', gop];

@@ -44,7 +44,8 @@ function PersonCard({ p }: { p: PortfolioPerson }) {
   const [broken, setBroken] = useState(false);
   const facts = [p.age ? `${p.age} years` : null, p.nationality].filter(Boolean).join(' · ');
   return (
-    <article className="rounded-xl border border-line bg-panel p-3 flex gap-4" data-portfolio-person={p.name}>
+    <article className="rounded-xl border border-line bg-panel p-3" data-portfolio-person={p.name}>
+      <div className="flex gap-4">
       <div className="w-24 h-28 shrink-0 rounded-lg overflow-hidden bg-accent-soft text-accent flex items-center justify-center text-2xl font-bold" title={p.photoNote ?? undefined}>
         {p.photo && !broken
           ? <img src={p.photo} alt={p.name} className="ph-img-handoff w-full h-full object-cover" onError={() => setBroken(true)} draggable={false} data-portfolio-photo />
@@ -73,6 +74,56 @@ function PersonCard({ p }: { p: PortfolioPerson }) {
         )}
         {!p.photo && p.photoNote && <div className="text-[11.5px] text-muted">{p.photoNote}</div>}
       </div>
+      </div>
+      {p.marked.length > 0 && <MarkedPhotos name={p.name} urls={p.marked} />}
     </article>
+  );
+}
+
+/** 1.2.3 (PIX-7): the photos marked in People Portfolio, as a strip under the card; click one to see it large
+ *  (← → step through, Esc closes). Photos that fail to load drop out of the strip. */
+function MarkedPhotos({ name, urls }: { name: string; urls: string[] }) {
+  const [bad, setBad] = useState<Set<string>>(() => new Set());
+  const [open, setOpen] = useState<number | null>(null);
+  const shown = urls.filter(u => !bad.has(u));
+  const drop = (u: string) => setBad(b => new Set(b).add(u));
+  useEffect(() => {
+    if (open === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); }
+      else if (e.key === 'ArrowRight') { e.stopPropagation(); setOpen(i => (i === null ? i : (i + 1) % shown.length)); }
+      else if (e.key === 'ArrowLeft') { e.stopPropagation(); setOpen(i => (i === null ? i : (i - 1 + shown.length) % shown.length)); }
+    };
+    window.addEventListener('keydown', onKey, true);   // before the player's own keys (← → seek)
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open, shown.length]);
+  if (!shown.length) return null;
+  const big = open !== null ? shown[Math.min(open, shown.length - 1)] : null;
+  return (
+    <div className="mt-3 pt-3 border-t border-line" data-testid="portfolio-marked">
+      <div className="text-xs text-muted mb-2 flex items-center gap-1.5"><Icon name="sparkle" size={12} />Marked in People Portfolio · {shown.length}</div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {shown.map((u, i) => (
+          <button key={u} onClick={() => setOpen(i)} className="shrink-0 h-24 rounded-lg overflow-hidden border border-line hover:border-accent focus-visible:border-accent transition-colors"
+            aria-label={`Open marked photo ${i + 1} of ${shown.length}`} data-marked-photo>
+            <img src={u} alt="" loading="lazy" draggable={false} className="h-full w-auto object-cover max-w-[11rem]" onError={() => drop(u)} />
+          </button>
+        ))}
+      </div>
+      {big && (
+        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center" role="dialog" aria-label={`Marked photo of ${name}`}
+          onClick={() => setOpen(null)} data-testid="portfolio-marked-viewer">
+          <img src={big} alt={name} className="max-w-[92vw] max-h-[88vh] object-contain rounded-lg shadow-2xl" onClick={e => e.stopPropagation()} draggable={false} />
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 text-white/80 text-sm">{name} · {(open ?? 0) + 1} of {shown.length}</div>
+          <button className="absolute top-3 right-3 h-10 w-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center" aria-label="Close" onClick={() => setOpen(null)}><Icon name="x" /></button>
+          {shown.length > 1 && <>
+            <button className="absolute left-4 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white text-2xl" aria-label="Previous photo"
+              onClick={e => { e.stopPropagation(); setOpen(i => ((i ?? 0) - 1 + shown.length) % shown.length); }}>‹</button>
+            <button className="absolute right-4 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white text-2xl" aria-label="Next photo"
+              onClick={e => { e.stopPropagation(); setOpen(i => ((i ?? 0) + 1) % shown.length); }}>›</button>
+          </>}
+        </div>
+      )}
+    </div>
   );
 }

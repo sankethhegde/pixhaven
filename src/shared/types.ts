@@ -642,8 +642,14 @@ export interface PortfolioPerson {
   photo: string | null;            // clearup://img/… on this PC or from Attic; null: initials (Google Drive or not found)
   photoNote: string | null;        // why there is no photo, when it is worth saying
   label: string;                   // the video's label it matched
+  marked: string[];                // 1.2.3 (PIX-7): their photos marked in People Portfolio (clearup://img/…), under the card
 }
 /** 1.2.2 (PIX-2): which photos the Home slideshow shows (none set: random from every watched folder). */
 export interface SlideFilter { label?: number | null; minStars?: number; folder?: string | null }
 /** 1.2.1: how PixHaven looks; each has a light and a dark version. */
 export type AppLook = 'lumen' | 'darkroom' | 'studio' | 'glass' | 'spatial' | 'skeuo' | 'liquid' | 'maximal';   // 1.2.2 (PIX-3): five more
+
+/** 1.2.3 (PIX-8): why a video will not play, and what can be done (Player's problem card). */
+export type PlayProblemKind = 'missing-drive' | 'missing' | 'empty' | 'incomplete' | 'damaged' | 'unsupported' | 'access' | 'slow' | 'no-video' | 'ended-early' | 'unknown';
+export type PlayFix = 'retry' | 'show' | 'repair';
+export interface PlayProblem { kind: PlayProblemKind; title: string; detail: string; technical: string; fixes: PlayFix[] }

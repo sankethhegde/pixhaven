@@ -159,6 +159,8 @@ const api = {
     playing: (b: boolean) => invoke('player:playing', b),
     recent: () => invoke('player:recent'),
     clearRecent: (paths?: string[]) => invoke('player:clearRecent', paths),
+    diagnose: (p: string, ctx: unknown, session?: string) => invoke('player:diagnose', p, ctx, session),
+    repair: (p: string) => invoke('player:repair', p),
   },
   tags: {
     labels: () => invoke('tags:labels'),

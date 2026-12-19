@@ -306,6 +306,21 @@ phase0/              proof of concept + PHASE0-RESULTS.md
 - **Recommended videos (1.2.2, PIX-6):** under the video's details (normal view) or under People Portfolio and "People
   in this video" (Theatre): the other videos of the list ranked by the same people, shared labels, a similar name and
   their star rating (well-rated videos follow the matches). `components/Recommended.tsx`.
+- **Marked photos from People Portfolio (1.2.3, PIX-7):** the person's card also shows the photos marked in People
+  Portfolio (its "Marked" strip, `marked` in the backup), in the order they were marked, up to 40; click one to see it
+  large (← → step through, Esc closes). Google Drive ones and photos in unmatched folders are left out.
+- **Why a video will not play (1.2.3, PIX-8):** instead of a one-line error (or silently going on to the next video
+  when one stopped early), the player shows a card: what is wrong in words (file gone, its folder gone, drive not
+  connected, empty, incomplete — moov missing, damaged, unsupported, no picture, stops at m:ss of m:ss, locked by
+  another program), what FFmpeg or the player said (copyable), and fixes: Try again, Show in folder / Open its folder,
+  and Repair a copy, which writes "<name> (repaired).mp4" beside the original (re-packaged reading past broken parts,
+  else converted with this PC's encoder) and plays it; the original is never changed. `main/play-doctor.ts`,
+  `player:diagnose`, `player:repair`.
+- **Clear view (1.2.3, PIX-9):** a GPU filter (contrast-adaptive sharpening plus a little contrast) over the playing
+  video, on by itself when the picture's short side is 360 px or less; the eye button (or C) turns it on or off for
+  the video. Only what is shown changes. It needs the picture readable from WebGL, so `clearup://media|stream`
+  answers carry `Access-Control-Allow-Origin` (scheme `corsEnabled`) and the player's `<video>` is `crossOrigin`.
+  `components/ClearView.tsx`.
 - **Build fix (1.1.5):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
   and the "n9.0-latest" name were gone, so the first 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
   newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with

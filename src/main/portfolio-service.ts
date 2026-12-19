@@ -18,7 +18,7 @@ const FILE_RE = /^people-backup-.*\.json$/i;
 
 interface PhotoRef { source: 'local' | 'gdrive' | 'server'; ref: string }
 interface PPerson {
-  id: string; name: string; photo?: PhotoRef; photos?: PhotoRef[]; folder?: { source: string; folderId: string; name: string };
+  id: string; name: string; photo?: PhotoRef; photos?: PhotoRef[]; marked?: PhotoRef[]; folder?: { source: string; folderId: string; name: string };
   labelIds?: string[]; socialLinks?: { platform: string; url: string; title?: string }[];
   bio?: string; nationality?: string; birthYear?: number;
 }
@@ -103,28 +103,50 @@ export function match(s: PortfolioSettings, labelNames: string[]): PortfolioPers
       nationality: p.nationality?.trim() || null,
       labels: (p.labelIds ?? []).map(id => labelName.get(id)).filter((n): n is string => !!n),
       links: (p.socialLinks ?? []).filter(l => typeof l.url === 'string' && /^https?:\/\//i.test(l.url)),
-      photo, photoNote: note, label,
+      photo, photoNote: note, label, marked: markedFor(p, s),
     });
   }
   return out;
+}
+
+/** One photo as a URL PixHaven can show, or why not. */
+function resolve(r: PhotoRef, s: PortfolioSettings): { url: string | null; note: string | null } {
+  if (r.source === 'server') {
+    const i = r.ref.indexOf('/');
+    return { url: i > 0 ? img(atticPath(r.ref.slice(0, i), r.ref.slice(i + 1))) : null, note: null };
+  }
+  if (r.source === 'local') {
+    const [id, ...rest] = r.ref.split('/').filter(Boolean);
+    const root = id ? s.folders[id] : undefined;
+    if (!root) return { url: null, note: 'Match People Portfolio’s photo folders in Settings → People Portfolio to show photos.' };
+    const file = path.join(root, ...rest);
+    return { url: fs.existsSync(file) ? img(file) : null, note: null };
+  }
+  return { url: null, note: 'Their photo is in Google Drive, which PixHaven does not read.' };
 }
 
 /** The first of the person's photos that can be shown here (the cover photo first). */
 function photoFor(p: PPerson, s: PortfolioSettings): { photo: string | null; note: string | null } {
   let note: string | null = null;
   for (const r of refsOf(p)) {
-    if (r.source === 'server') {
-      const i = r.ref.indexOf('/');
-      if (i > 0) return { photo: img(atticPath(r.ref.slice(0, i), r.ref.slice(i + 1))), note: null };
-    } else if (r.source === 'local') {
-      const [id, ...rest] = r.ref.split('/').filter(Boolean);
-      const root = s.folders[id];
-      if (!root) { note ??= 'Match People Portfolio’s photo folders in Settings → People Portfolio to show photos.'; continue; }
-      const file = path.join(root, ...rest);
-      if (fs.existsSync(file)) return { photo: img(file), note: null };
-    } else note ??= 'Their photo is in Google Drive, which PixHaven does not read.';
+    const { url, note: n } = resolve(r, s);
+    if (url) return { photo: url, note: null };
+    note ??= n;
   }
   return { photo: null, note };
+}
+
+/** 1.2.3 (PIX-7): the photos marked in People Portfolio (its "Marked" strip), in the order they were marked; only
+ *  those reachable from here (Google Drive ones and unmatched folders are left out), at most 40. */
+function markedFor(p: PPerson, s: PortfolioSettings): string[] {
+  const list = Array.isArray(p.marked) ? p.marked.filter((r): r is PhotoRef => !!r && typeof r.ref === 'string') : [];
+  const out: string[] = [];
+  for (const r of list) {
+    const { url } = resolve(r, s);
+    if (url && !out.includes(url)) out.push(url);
+    if (out.length >= 40) break;
+  }
+  return out;
 }
 
 export const _test = { norm, refsOf, localId, reset: () => { cache = null; } };

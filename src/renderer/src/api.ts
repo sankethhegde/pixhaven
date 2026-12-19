@@ -4,7 +4,7 @@ import type { DupeApplyProgress, DupeApplyResult, DupeChoices, DupeScanState,
   PowerStatus, QueueItem, ReviewData, SaveResult, ScanProgress, Settings, SortHistory, SortPlan, TidyResults, UpdateStatus, UpscaleOptions,
   FileWriteStatus, Playlist, WatchChange, WatchedFolder, WatchQuery, WatchResult,
   FileOpResult, KnownFolder, MediaEntry, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, ScanEstimate, MergePlan, MergeResult, PrivacyStatus, WallProgress, WallResult, WallScreen, ConvertCaps, ConvertFile, ConvertOptions, ConvertProgress, ConvertResult, EditSpec, DescribeResult, DescribeStatus, GenImage, GenProgress, GenRequest, GenStatus,
-  AtticListing, AtticShareInfo, VideoFaces, AtticStatus, AtticTransfer, DriveInfo, FileDetails, FolderListing, MediaInfo, SearchUpdate, BackupInfo, ImportResult, LabelInfo, MediaTags, TaggedMedia, TagFilter, PlayerCaps, PlayInfo, PlayStream, RecentVideo, SubtitleCue, SubtitleTrack,
+  AtticListing, AtticShareInfo, VideoFaces, AtticStatus, AtticTransfer, DriveInfo, FileDetails, FolderListing, MediaInfo, SearchUpdate, BackupInfo, ImportResult, LabelInfo, MediaTags, TaggedMedia, TagFilter, PlayerCaps, PlayInfo, PlayProblem, PlayStream, RecentVideo, SubtitleCue, SubtitleTrack,
   Dashboard,
 } from '@shared/types';
 
@@ -99,6 +99,8 @@ interface PlayerApi {
   playing(b: boolean): Promise<void>;
   recent(): Promise<RecentVideo[]>;
   clearRecent(paths?: string[]): Promise<void>;
+  diagnose(p: string, ctx: { error?: string; reached?: number; duration?: number }, session?: string): Promise<PlayProblem>;   // 1.2.3 PIX-8
+  repair(p: string): Promise<{ path: string; how: "copied" | "converted" }>;
 }
 
 type Ref = { path: string; size: number; mtime: number };

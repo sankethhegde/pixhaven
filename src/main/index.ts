@@ -34,8 +34,16 @@ import * as videoFaces from './video-faces-service';
 import * as videoDupes from './video-dupes-service';
 import { isAttic } from './attic/client';
 import * as stats from './stats';
+import * as playDoctor from './play-doctor';
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'clearup', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'clearup', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
+/** 1.2.3 (PIX-9): videos are marked shareable with the app's own page, so Clear view can draw them through WebGL. */
+async function shareable(r: Response | Promise<Response>): Promise<Response> {
+  const res = await r;
+  const headers = new Headers(res.headers);
+  headers.set('Access-Control-Allow-Origin', '*');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
 // Dev/test only: a separate app-data folder, e.g. to act as a second laptop in the labels export/import test.
 if (!app.isPackaged && process.env.CLEARUP_USER_DATA) app.setPath('userData', process.env.CLEARUP_USER_DATA);
@@ -230,10 +238,10 @@ app.whenReady().then(async () => {
     // Video player: the file itself (with byte ranges for seeking), or an FFmpeg stream for other formats.
     if (url.host === 'media') {
       const p = decodeURIComponent(url.pathname.slice(1));
-      if (isAttic(p) && mediaKind(p) === 'video') return attic.serve(req, p);   // 1.0.7: from Attic, byte ranges passed through
-      return mediaKind(p) === 'video' && path.isAbsolute(p) ? player.serveFile(req, p) : new Response('Not found', { status: 404 });
+      if (isAttic(p) && mediaKind(p) === 'video') return shareable(attic.serve(req, p));   // 1.0.7: from Attic, byte ranges passed through
+      return mediaKind(p) === 'video' && path.isAbsolute(p) ? shareable(player.serveFile(req, p)) : new Response('Not found', { status: 404 });
     }
-    if (url.host === 'stream') return player.serveStream(url);
+    if (url.host === 'stream') return shareable(player.serveStream(url));
     if (url.host === 'thumb' || url.host === 'preview') {
       const f = library.cacheFile(url.host, url.pathname.slice(1));
       return f ? net.fetch(pathToFileURL(f).toString()) : new Response('Not found', { status: 404 });
@@ -690,6 +698,9 @@ handle('player:setWatched', (p: string, on: boolean, d: number) => { tags.tagSto
 handle('player:playing', (b: boolean) => { player.playing(b); watch.pause('player', b); });
 handle('player:recent', async () => privacy.paths(await player.recent(), r => r.path));
 handle('player:clearRecent', (paths?: string[]) => player.clearRecent(paths));   // 1.0.9
+// 1.2.3 (PIX-8): why a video will not play, and a repaired copy
+handle('player:diagnose', (p: string, ctx: { error?: string; reached?: number; duration?: number }, id?: string) => playDoctor.diagnose(p, { ...ctx, streamError: id ? player.streamError(id) : '' }));
+handle('player:repair', (p: string) => playDoctor.repair(p));
 
 // ---- labels and stars (v2.0 Phase C) ----
 type Ref = { path: string; size: number; mtime: number };

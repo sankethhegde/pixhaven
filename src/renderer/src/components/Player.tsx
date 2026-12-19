@@ -2,9 +2,10 @@
 // Files it cannot open come through FFmpeg as a stream; then seeking restarts the stream at the new place, so the
 // clock is "base + currentTime". Subtitles are drawn by us for the same reason.
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import type { MediaEntry, MediaInfo, PlayerCaps, PlayInfo, PlayStream, SubtitleCue, SubtitleTrack } from '@shared/types';
+import type { MediaEntry, MediaInfo, PlayerCaps, PlayInfo, PlayProblem, PlayStream, SubtitleCue, SubtitleTrack } from '@shared/types';
 import { api, errorText, fmtClock } from '../api';
 import { Icon } from './ui';
+import { ClearView, lowQuality } from './ClearView';
 import { Stars, TagEditor } from './Tags';
 import { MoreLikeThis } from './MoreLikeThis';
 import * as T from '../tags';
@@ -53,6 +54,18 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   const [info, setInfo] = useState<PlayInfo | null>(null);
   const [stream, setStream] = useState<PlayStream | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 1.2.3 (PIX-8): why it will not play (asked of the main process once something fails), a repair in progress, the
+  // repaired copy playing instead of the original, and Try again.
+  const [problem, setProblem] = useState<PlayProblem | null>(null);
+  const [fixing, setFixing] = useState(false);
+  const [repaired, setRepaired] = useState<{ for: string; path: string; how: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const src = repaired?.for === item.path ? repaired.path : item.path;
+  const srcRef = useRef(src);
+  srcRef.current = src;
+  // 1.2.3 (PIX-9): Clear view: by itself for 360p and below; the button turns it on or off for this video.
+  const [clearChoice, setClearChoice] = useState<{ for: string; on: boolean } | null>(null);
+  const [clearFailed, setClearFailed] = useState(false);
   const [now, setNow] = useState(0);
   const [paused, setPaused] = useState(true);
   const [waiting, setWaiting] = useState(true);
@@ -97,15 +110,15 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   useEffect(() => {
     let live = true;
     let session: string | null = null;
-    lastTime.current = null; setInfo(null); setStream(null); setError(null); setNow(0); setCues([]); setSubId(null); setAudio(0); setResume(null); setWaiting(true);
+    lastTime.current = null; setInfo(null); setStream(null); setError(null); setProblem(null); setNow(0); setCues([]); setSubId(null); setAudio(0); setResume(null); setWaiting(true);
     frames.current.clear();
-    api.player.open(item.path, playerCaps()).then(i => {
+    api.player.open(src, playerCaps()).then(i => {
       session = i.session;
       if (!live) { void api.player.close(i.session); return; }
       // 1.0.8: no question: it carries on where you stopped (a chip offers Start over).
       setInfo(i); setSubs(i.subtitles); setResume(null); setWantPlay(true); pendingResume.current = i.resumeAt; setResumedAt(null);
       setStream({ url: i.url, base: i.base, mode: i.mode, reason: i.reason, encoder: i.encoder });
-    }).catch(e => { if (live) setError(errorText(e)); });
+    }).catch(e => { if (live) fail(errorText(e)); });
     return () => {
       live = false;
       // 1.0.8: the last time seen while playing (closing removes the <video> first, which used to lose the last few s).
@@ -116,7 +129,33 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
       void api.player.playing(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.path]);
+  }, [src, attempt]);
+
+  /** 1.2.3 (PIX-8): it will not play. Shows what was said straight away, then asks why (file gone, drive not
+   *  connected, damaged, incomplete…) and what can be done. */
+  const fail = (text: string, ctx: { reached?: number; duration?: number } = {}) => {
+    const forSrc = src;
+    setError(text || 'This video could not be played.');
+    setProblem(null);
+    api.player.diagnose(forSrc, { error: text, ...ctx }, info?.session)
+      .then(p => { if (srcRef.current === forSrc) setProblem(p); })
+      .catch(() => {});
+  };
+  const retry = () => setAttempt(a => a + 1);
+  const showFile = () => {
+    const missing = problem?.kind === 'missing';
+    void api.showItem(missing ? src.replace(/[\\/][^\\/]*$/, '') : src);
+  };
+  const repairIt = async () => {
+    setFixing(true);
+    try {
+      const r = await api.player.repair(src);
+      setRepaired({ for: item.path, path: r.path, how: r.how });
+    } catch (e) {
+      setProblem(p => p && { ...p, title: 'No repaired copy could be made', detail: errorText(e), fixes: p.fixes.filter(f => f !== 'repair') });
+    } finally { setFixing(false); }
+  };
+  useEffect(() => { setFixing(false); setClearFailed(false); }, [item.path]);
 
   // Volume and speed survive stream reloads.
   useEffect(() => { const v = video.current; if (v) { v.volume = volume; v.muted = muted; v.playbackRate = speed; } store.set('player.volume', String(volume)); }, [volume, muted, speed, stream]);
@@ -140,7 +179,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
     // Streams can't seek inside themselves (no byte ranges): FFmpeg restarts at the new place.
     const v = video.current;
     const wasPaused = v?.paused ?? false;
-    try { loadStream(await api.player.seek(info.session, target), play ?? !wasPaused, target); } catch (e) { setError(errorText(e)); }
+    try { loadStream(await api.player.seek(info.session, target), play ?? !wasPaused, target); } catch (e) { fail(errorText(e)); }
   }, [info, stream, base, duration, loadStream]);
 
   const togglePlay = useCallback(() => {
@@ -151,8 +190,9 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
 
   const onMediaError = async () => {
     if (!info || !stream) return;
-    if (stream.mode === 'transcode') { setError('This video could not be played, even after converting it.'); return; }
-    try { loadStream(await api.player.seek(info.session, timeNow(), { fallback: true })); } catch (e) { setError(errorText(e)); }
+    const said = video.current?.error?.message ?? '';
+    if (stream.mode === 'transcode') { fail(`The player could not show it, even after converting it.${said ? `\n${said}` : ''}`); return; }
+    try { loadStream(await api.player.seek(info.session, timeNow(), { fallback: true })); } catch (e) { fail(errorText(e)); }
   };
 
   // Direct play that "works" but shows no picture (a codec the GPU lacks): treat it as an error.
@@ -280,6 +320,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
       else if (/^[0-5]$/.test(k)) void T.setStars([T.ref(item)], Number(k));   // PLAY-04: 1–5 stars, 0 clears
       else if (k === 's' || k === 'S') { setTagsOpen(o => !o); setMoreOpen(false); }
       else if ((k === 'i' || k === 'I') && (full || !embedded)) toggleMore();
+      else if ((k === 'c' || k === 'C') && stream && !clearFailed) setClearChoice({ for: item.path, on: !clearOn });   // 1.2.3 Clear view
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -316,7 +357,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
     setHover({ x, t, img: frames.current.get(bucket) });
     if (!frames.current.has(bucket)) {
       frames.current.set(bucket, '');
-      void api.player.frame(item.path, bucket * step).then(img => {
+      void api.player.frame(src, bucket * step).then(img => {
         frames.current.set(bucket, img);
         setHover(h => (h && Math.round(h.t / step) === bucket ? { ...h, img } : h));
       }).catch(() => {});
@@ -329,6 +370,10 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
 
   const pct = duration ? Math.min(100, (now / duration) * 100) : 0;
   const thumb = infos.get(item.path)?.thumb;
+  // 1.2.3 (PIX-9): Clear view, by itself for 360p and below unless turned off for this video; stronger on those.
+  const autoClear = !!info && lowQuality(info.width, info.height);
+  const clearOn = !clearFailed && (clearChoice?.for === item.path ? clearChoice.on : autoClear);
+  const clearAmount = autoClear ? 1 : 0.6;
   const btn = 'h-9 min-w-9 px-2 rounded-lg hover:bg-white/15 flex items-center justify-center gap-1 text-sm';
 
   return (
@@ -343,7 +388,8 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
           aria-label="Back to the list" title={full ? 'Leave full screen' : 'Back to the list'}><Icon name="back" /></button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0"><span className="font-medium truncate" data-testid="player-name">{item.name}</span>
-            {(T.tagsOf(item.path)?.stars ?? 0) > 0 && <Stars value={T.tagsOf(item.path)!.stars} size={13} />}</div>
+            {(T.tagsOf(item.path)?.stars ?? 0) > 0 && <Stars value={T.tagsOf(item.path)!.stars} size={13} />}
+            {src !== item.path && <span className="shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200" title={src} data-testid="player-repaired">Repaired copy</span>}</div>
           <div className="text-xs text-white/60 truncate" data-testid="player-mode">
             {playlist && <span className="text-white/90 mr-2" data-testid="player-playlist">▶ {playlist} · {items.slice(0, index + 1).filter(i => i.kind === 'video').length} of {items.filter(i => i.kind === 'video').length}</span>}
             {info ? [info.width ? `${info.width}×${info.height}` : '', info.videoCodec.toUpperCase(), stream?.reason, stream?.encoder ? `(${stream.encoder.replace('h264_', '').replace('qsv', 'Quick Sync').replace('mf', 'Media Foundation')})` : ''].filter(Boolean).join(' · ') : 'Opening…'}
@@ -357,20 +403,32 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
       {/* picture */}
       <div className="flex-1 min-h-0 relative flex items-center justify-center" onClick={() => { if (mini) return; if (menu) setMenu(null); else togglePlay(); }} onDoubleClick={() => { if (mini) onMiniBack?.(); else toggleFull(); }}>
         {stream && (
-          <video ref={video} key={stream.url} src={stream.url} autoPlay={wantPlay && resume === null} className="max-w-full max-h-full w-full h-full object-contain" data-testid="player-video"
+          // crossOrigin: Clear view (PIX-9) reads the picture into WebGL, which needs it marked as shareable (the
+          // clearup:// answers say so).
+          <video ref={video} key={stream.url} src={stream.url} crossOrigin="anonymous" autoPlay={wantPlay && resume === null} className="max-w-full max-h-full w-full h-full object-contain" data-testid="player-video"
             onTimeUpdate={() => { catchUp(); setNow(pendingSeek.current ?? timeNow()); if (pendingSeek.current === null) { lastTime.current = timeNow(); savePos(); } }}
             onPlay={() => { if (pendingSeek.current === null || wantPlayRef.current) setPaused(false); void api.player.playing(true); window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: id })); }}
             onPause={() => { setPaused(true); if (pendingSeek.current === null) savePos(true); void api.player.playing(false); }}
             onWaiting={() => setWaiting(true)} onPlaying={() => setWaiting(false)} onCanPlay={() => setWaiting(false)}
             onLoadedMetadata={onLoaded} onProgress={catchUp} onError={() => void onMediaError()}
-            onEnded={() => { savePos(true); if (next >= 0) onIndex(next); else setPaused(true); }} />
+            onEnded={() => {
+              savePos(true);
+              // 1.2.3 (PIX-8): stopped well before its length: the rest is missing or broken. Say so here instead of
+              // going on to the next video (which looked like the video being skipped).
+              const at = timeNow();
+              if (duration && duration - at > 5) { setPaused(true); fail('The video stopped before its end.', { reached: at, duration }); return; }
+              if (next >= 0) onIndex(next); else setPaused(true);
+            }} />
         )}
+        {stream && clearOn && !error && <ClearView video={video} streamKey={stream.url} amount={clearAmount} onFail={() => setClearFailed(true)} />}
         {skipping && <div className="absolute inset-0 bg-black" />}
         {!stream && !error && thumb && <img src={thumb} alt="" className="max-h-[40vh] opacity-40" />}
         {(waiting || skipping || !stream) && !error && resume === null && (
           <div className="absolute h-10 w-10 rounded-full border-2 border-white/70 border-t-transparent animate-spin" aria-label="Loading" />
         )}
-        {error && <div className="absolute max-w-md text-center text-sm bg-black/70 rounded-lg px-4 py-3" role="alert">{error}</div>}
+        {error && (problem && !mini
+          ? <ProblemCard problem={problem} fixing={fixing} canRepair={!src.startsWith('attic:')} onRetry={retry} onShow={showFile} onRepair={() => void repairIt()} />
+          : <div className="absolute max-w-md text-center text-sm bg-black/70 rounded-lg px-4 py-3 whitespace-pre-line" role="alert">{problem?.title ?? error}</div>)}
         {cue && !mini && (
           <div className={`absolute inset-x-0 flex justify-center pointer-events-none px-8 transition-all ${idle ? 'bottom-10' : 'bottom-28'}`}>
             <div className="bg-black/70 rounded px-3 py-1 text-center text-[clamp(16px,2.4vw,30px)] leading-snug whitespace-pre-line" data-testid="player-subtitle">{cue.text}</div>
@@ -480,6 +538,17 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
               <span className="text-[#f5b301]">★</span>Labels
             </button>
           )}
+          {/* 1.2.3 (PIX-9): Clear view */}
+          {stream && !clearFailed && (
+            <button className={`${btn} ${clearOn ? 'bg-white/15 text-white' : 'text-white/80'}`} onClick={() => setClearChoice({ for: item.path, on: !clearOn })}
+              aria-pressed={clearOn} aria-label="Clear view" data-testid="clear-button"
+              title={`Clear view: sharpens a soft, low-quality picture while it plays (the file is not changed). ${autoClear ? 'On by itself for this video (360p or less).' : 'Comes on by itself for 360p or less.'} (C)`}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />{clearOn && <path d="M19 3l.6 1.4L21 5l-1.4.6L19 7l-.6-1.4L17 5l1.4-.6z" fill="currentColor" stroke="none" />}
+              </svg>
+              <span className="text-xs">Clear</span>
+            </button>
+          )}
           <button className={btn} onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} title="Full screen (F)"><Icon name="fit" /></button>
         </div>
       </div>
@@ -512,6 +581,47 @@ function MiniControls({ name, paused, pct, time, onToggle, onBack, onClose, onNe
         <div className="text-[11px] tabular-nums text-white/85 mb-1">{time}</div>
         <div className="h-1 rounded-full bg-white/25"><div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} /></div>
       </div>
+    </div>
+  );
+}
+
+/** 1.2.3 (PIX-8): why the video will not play, in words, what FFmpeg or the player said, and what can be done. */
+function ProblemCard({ problem, fixing, canRepair, onRetry, onShow, onRepair }: { problem: PlayProblem; fixing: boolean; canRepair: boolean; onRetry: () => void; onShow: () => void; onRepair: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const fixes = problem.fixes.filter(f => f !== 'repair' || canRepair);
+  const b = 'h-9 px-3.5 rounded-lg text-sm font-medium disabled:opacity-50';
+  return (
+    <div className="absolute z-20 w-[min(34rem,calc(100%-2rem))] rounded-2xl bg-[#15171c]/95 backdrop-blur border border-white/10 shadow-2xl p-5 text-left space-y-3"
+      role="alert" data-testid="play-problem" data-kind={problem.kind} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-amber-500/15 text-amber-300 flex items-center justify-center"><Icon name="alert" size={17} /></span>
+        <div className="min-w-0 space-y-1">
+          <h3 className="text-base font-semibold" data-testid="play-problem-title">{problem.title}</h3>
+          <p className="text-sm text-white/75 leading-relaxed" data-testid="play-problem-detail">{problem.detail}</p>
+        </div>
+      </div>
+      {problem.technical && (
+        <div className="relative">
+          <pre className="text-[11.5px] leading-snug text-white/70 bg-black/50 border border-white/10 rounded-lg p-2.5 pr-16 max-h-32 overflow-auto whitespace-pre-wrap break-all select-text" data-testid="play-problem-technical">{problem.technical}</pre>
+          <button className="absolute top-1.5 right-1.5 h-6 px-2 rounded bg-white/10 hover:bg-white/20 text-[11px]" onClick={() => { void navigator.clipboard.writeText(`${problem.title}\n${problem.technical}`); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      )}
+      {fixing ? (
+        <div className="flex items-center gap-2.5 text-sm text-white/80" data-testid="play-problem-fixing">
+          <span className="h-4 w-4 rounded-full border-2 border-white/70 border-t-transparent animate-spin" />
+          Making a repaired copy next to the original… a long video can take a few minutes. The original is not changed.
+        </div>
+      ) : fixes.length > 0 && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {fixes.map(f => f === 'repair'
+            ? <button key={f} className={`${b} bg-accent text-white hover:brightness-110`} onClick={onRepair} data-fix="repair" title="Saves a fixed copy beside the original (“… (repaired).mp4”) and plays it">Repair a copy</button>
+            : f === 'retry'
+              ? <button key={f} className={`${b} bg-white/10 hover:bg-white/20`} onClick={onRetry} data-fix="retry">Try again</button>
+              : <button key={f} className={`${b} bg-white/10 hover:bg-white/20`} onClick={onShow} data-fix="show">{problem.kind === 'missing' ? 'Open its folder' : 'Show in folder'}</button>)}
+        </div>
+      )}
     </div>
   );
 }
