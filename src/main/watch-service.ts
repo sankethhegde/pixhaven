@@ -398,3 +398,5 @@ export const allVideos = (): MediaEntry[] => idx().query({ kind: 'video' }).item
 /** 1.2.0 Home dashboard. */
 export const totals = () => idx().totals();
 export const newest = (n: number) => idx().newest(n);
+export const dirsNamed = (name: string) => idx().dirsNamed(name);
+export const randomImages = (n: number, under?: string | null) => idx().randomImages(n, under);

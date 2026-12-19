@@ -7,6 +7,7 @@ import { DropZone } from '../components/DropZone';
 import { CompareSlider } from '../components/CompareSlider';
 import { OptionsPanel, outputSize } from '../components/OptionsPanel';
 import { Button, Icon, Notice, ProgressBar, Toggle } from '../components/ui';
+import { ProgressButton } from '../components/craft';
 
 /** v2.5: already HD — 720p or more (the shorter side at least 720 px). Recommended to leave out of a batch; the user decides. */
 export const HD_SHORT_SIDE = 720;
@@ -219,7 +220,9 @@ export function Upscale({ settings, onSettings, allow4k, cpuMode, initialPaths, 
       <div className="border-t border-line p-4 space-y-3">
         {error && <Notice tone="danger">{error}</Notice>}
         {running ? (
-          <Button variant="danger" className="w-full" onClick={() => jobId && api.cancelJob(jobId)}><Icon name="x" size={16} />Cancel</Button>
+          // 1.2.2 (PIX-4 button to progress): the button turns into the job's progress bar (Cancel stays its label).
+          <ProgressButton progress={update ? update.items.reduce((a, i) => a + (i.state === 'running' ? i.progress : i.state === 'queued' ? 0 : 1), 0) / Math.max(1, update.total) : 0}
+            className="w-full h-9 rounded-lg border border-line bg-panel text-danger text-sm font-medium" onClick={() => jobId && api.cancelJob(jobId)} title="Cancel"><Icon name="x" size={16} />Cancel</ProgressButton>
         ) : (
           <Button variant="primary" className="w-full h-10" onClick={requestStart}
             disabled={needsModel || (source.kind === 'single' ? outputSize(source.info.width, source.info.height, opts.size).factor <= 1 : !chosen.size)}>

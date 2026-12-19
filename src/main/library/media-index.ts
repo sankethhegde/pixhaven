@@ -328,6 +328,21 @@ export class MediaIndex {
     return this.db.prepare('SELECT f.path, f.name, f.kind, f.size, f.mtime FROM files f JOIN roots r ON r.id = f.root WHERE r.offline = 0 ORDER BY f.mtime DESC LIMIT ?').all(limit) as unknown as MediaEntry[];
   }
 
+  /** 1.2.2 (PIX-5): indexed folders with this name (for matching People Portfolio's photo folders). */
+  dirsNamed(name: string, limit = 5): string[] {
+    const tail = path.sep + name;
+    // Folders (a People Portfolio folder often holds only sub-folders), shortest path first.
+    return (this.db.prepare(`SELECT d.path AS dir FROM dirs d JOIN roots r ON r.id = d.root WHERE r.offline = 0 AND substr(d.path, -?) = ? ${CI} ORDER BY length(d.path) LIMIT ?`).all(tail.length, tail, limit) as { dir: string }[]).map(r => r.dir);
+  }
+
+  /** 1.2.2 (PIX-2) Home slideshow: random photos, optionally under one folder. */
+  randomImages(limit: number, under?: string | null): MediaEntry[] {
+    const args: (string | number)[] = [];
+    let where = "r.offline = 0 AND f.kind = 'image'";
+    if (under) { const base = under.replace(/[\\/]+$/, ''); const pre = base + path.sep; where += ` AND (f.dir = ? OR substr(f.dir, 1, ?) = ? ${CI})`; args.push(base, pre.length, pre); }
+    return this.db.prepare(`SELECT f.path, f.name, f.kind, f.size, f.mtime FROM files f JOIN roots r ON r.id = f.root WHERE ${where} ORDER BY RANDOM() LIMIT ?`).all(...args, limit) as unknown as MediaEntry[];
+  }
+
   /** Indexed files of this size (to find where a labelled file went). */
   bySize(size: number): FileRef[] {
     return this.db.prepare('SELECT path, size, mtime FROM files WHERE size = ?').all(size) as unknown as FileRef[];

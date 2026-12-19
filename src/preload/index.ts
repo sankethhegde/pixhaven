@@ -220,6 +220,13 @@ const api = {
   showItem: (p: string) => invoke('shell:showItem', p),
   restoreWindow: () => invoke('app:restore'),
   pipAgain: () => invoke('app:pipAgain'),
+  slides: (f: unknown) => invoke('home:slides', f),
+  portfolio: {
+    status: () => invoke('portfolio:status'),
+    setDir: (dir: string | null) => invoke('portfolio:setDir', dir),
+    setFolder: (id: string, p: string | null) => invoke('portfolio:setFolder', id, p),
+    match: (labels: string[]) => invoke('portfolio:match', labels),
+  },
   openPath: (p: string) => invoke('shell:openPath', p),
   openMedia: (title?: string) => invoke('dialog:openMedia', title),
   copyText: (t: string) => invoke('shell:copyText', t),

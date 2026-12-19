@@ -284,6 +284,13 @@ interface Api {
   showItem(p: string): Promise<void>;
   restoreWindow(): Promise<void>;   // 1.2.1
   pipAgain(): Promise<void>;
+  slides(f: import('@shared/types').SlideFilter): Promise<import('@shared/types').MediaEntry[]>;   // 1.2.2 PIX-2
+  portfolio: {   // 1.2.2 PIX-5
+    status(): Promise<import('@shared/types').PortfolioStatus>;
+    setDir(dir: string | null): Promise<import('@shared/types').PortfolioStatus>;
+    setFolder(id: string, path: string | null): Promise<import('@shared/types').PortfolioStatus>;
+    match(labels: string[]): Promise<import('@shared/types').PortfolioPerson[]>;
+  };
   openPath(p: string): Promise<string>;
   openMedia(title?: string): Promise<string[]>;
   copyText(t: string): Promise<void>;

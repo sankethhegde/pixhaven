@@ -132,8 +132,11 @@ export function cancel(): void {
 // this video, and the other videos those people were found in. Answers kept from before a re-sort still count: the
 // person ids stay the same unless the person was removed.
 let byVideo: Map<string, { id: number; name: string }[]> | null = null;
+let byVideoAt = -1;   // 1.2.2: when the cache folder last changed; answers saved from elsewhere are picked up
 async function peopleIndex(): Promise<Map<string, { id: number; name: string }[]>> {
-  if (byVideo) return byVideo;
+  const at = await fs.promises.stat(cacheDir()).then(st => st.mtimeMs, () => 0);
+  if (byVideo && at === byVideoAt) return byVideo;
+  byVideoAt = at;
   const m = new Map<string, { id: number; name: string }[]>();
   let names: string[] = [];
   try { names = (await fs.promises.readdir(cacheDir())).filter(n => n.endsWith('.json')); } catch { /* none yet */ }

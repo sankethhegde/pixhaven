@@ -8,6 +8,9 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource-variable/geist';
 import './pip';
 import './styles.css';
+import './looks.css';
+import './craft.css';
+import './craftMotion';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

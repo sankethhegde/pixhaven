@@ -283,6 +283,29 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   minimising PixHaven moves the playing video into the browser's picture-in-picture window, always on top; restoring
   brings it back, and its "back to tab" button shows PixHaven again (`renderer/pip.ts`, main `minimize`/`restore`).
   Off by default.
+- **Five more looks (1.2.2, PIX-3):** Glass (frosted see-through panels over a colour mesh), Spatial (floating
+  panels and rail with depth, Segoe UI Variable), Skeuomorphic (paper and leather, bevelled buttons, serif headings),
+  Liquid glass (clear pill buttons with a sheen) and Maximal (dots, thick outlines, hard shadows, Bricolage). All in
+  light and dark, with Lumen's rail and Home. `renderer/looks.css`; `ph-btn`/`ph-toggle` hooks in ui.tsx.
+- **Crafted interactions (1.2.2, PIX-4):** toggle squash, hold to confirm (Clear in Settings, Clear all on Recently
+  played), tap pill glide (theme switch and all segmented choices), skeleton handoff and number odometer (Home counts),
+  button to progress (Upscale's Cancel is the job's progress bar), search expand (Videos), origin-aware menus, velocity
+  tilt (thumbnails), dark mode wipe (View Transitions from the click), swipe actions (Up next: swipe left to mark
+  watched) and delete collapse (Recently played). `components/craft.tsx`, `craft.css`, `craftMotion.ts`,
+  `themeWipe.ts`; all still for "reduce motion".
+- **Home slideshow (1.2.2, PIX-2):** a slideshow card on Home in every look: random photos from the watched folders,
+  a new one every 6 s with a cross fade and a slow drift, paused while the window is hidden and gone on other tabs.
+  Its menu narrows it to a label, starred photos (3+) or a folder (remembered); hidden items never show; a click opens
+  the photo's folder. `home:slides`, `media-index.randomImages`.
+- **People Portfolio (1.2.2, PIX-5):** Settings → People Portfolio → choose the folder People Portfolio's automatic
+  backups go to. PixHaven reads the newest `people-backup-*.json` (never writes to it). When a label of the playing
+  video is a person's name there (any case), their card (photo, age, nationality, bio, labels, links) shows on the
+  watch page, above "People in this video" in Theatre. People Portfolio's local photo folders are matched once to
+  folders here (one of the same name in the library is offered); Attic photos come through Attic; Google Drive
+  photos show initials. `main/portfolio-service.ts`, settings `portfolio`.
+- **Recommended videos (1.2.2, PIX-6):** under the video's details (normal view) or under People Portfolio and "People
+  in this video" (Theatre): the other videos of the list ranked by the same people, shared labels, a similar name and
+  their star rating (well-rated videos follow the matches). `components/Recommended.tsx`.
 - **Build fix (1.1.5):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
   and the "n9.0-latest" name were gone, so the first 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
   newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with

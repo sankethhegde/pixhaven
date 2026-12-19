@@ -1,5 +1,23 @@
 // Small shared UI pieces: buttons, icons, toggles, segmented controls, progress bars.
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+
+/** 1.2.2 (PIX-4) Tap pill glide: a pill behind the chosen option ([data-glide-on]) that glides to the next one. */
+export function useGlide(active: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ x: number; w: number; ready: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = ref.current?.querySelector<HTMLElement>('[data-glide-on]');
+      setBox(b => (el ? { x: el.offsetLeft, w: el.offsetWidth, ready: b !== null } : null));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (ref.current) ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [active]);
+  const pill = (cls: string) => box && <span aria-hidden="true" data-ready={box.ready || undefined} className={`ph-glide-pill ${cls}`} style={{ width: box.w, transform: `translateX(${box.x}px)` }} />;
+  return { ref, pill };
+}
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 const VARIANT: Record<Variant, string> = {
@@ -13,7 +31,7 @@ export function Button({ variant = 'secondary', className = '', ...rest }: Butto
   return (
     <button
       {...rest}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-3.5 h-9 text-sm font-medium transition disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
+      data-variant={variant} className={`ph-btn inline-flex items-center justify-center gap-2 rounded-lg px-3.5 h-9 text-sm font-medium transition disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
     />
   );
 }
@@ -89,7 +107,7 @@ export function Icon({ name, size = 18, className = '' }: { name: keyof typeof P
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 rounded-full transition ${checked ? 'bg-accent' : 'bg-line'}`}>
+      className={`ph-toggle relative h-6 w-11 rounded-full transition ${checked ? 'bg-accent' : 'bg-line'}`}>
       <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${checked ? 'left-[22px]' : 'left-0.5'}`} />
     </button>
   );
@@ -98,12 +116,14 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
 export function Segmented<T extends string>({ value, options, onChange, label }: {
   value: T; options: { value: T; label: string; disabled?: boolean; title?: string }[]; onChange: (v: T) => void; label: string;
 }) {
+  const g = useGlide(value);
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg bg-panel-2 p-0.5 border border-line">
+    <div ref={g.ref} role="radiogroup" aria-label={label} className="ph-glide inline-flex rounded-lg bg-panel-2 p-0.5 border border-line">
+      {g.pill('bg-panel shadow-sm rounded-md')}
       {options.map(o => (
-        <button key={o.value} role="radio" aria-checked={value === o.value} disabled={o.disabled} title={o.title}
+        <button key={o.value} role="radio" aria-checked={value === o.value} disabled={o.disabled} title={o.title} data-glide-on={value === o.value || undefined}
           onClick={() => onChange(o.value)}
-          className={`px-3 h-8 rounded-md text-sm font-medium transition disabled:opacity-40 disabled:cursor-not-allowed ${value === o.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+          className={`px-3 h-8 rounded-md text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${value === o.value ? 'text-fg' : 'text-muted hover:text-fg'}`}>
           {o.label}
         </button>
       ))}

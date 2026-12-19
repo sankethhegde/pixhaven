@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, protocol, shell } from 'electron';
-import type { JobItem, JobUpdate, ModelDownload, PlayerCaps, Settings, TagFilter, UpscaleOptions, WatchQuery, GenRequest, CombineRequest, LabelInfo, MediaTags, ConvertOptions, ConvertResult, EditSpec } from '@shared/types';
+import type { JobItem, JobUpdate, ModelDownload, PlayerCaps, Settings, TagFilter, UpscaleOptions, WatchQuery, GenRequest, CombineRequest, LabelInfo, MediaTags, ConvertOptions, ConvertResult, EditSpec, SlideFilter, MediaEntry } from '@shared/types';
 import { IMAGE_EXTENSIONS, liteOff } from '@shared/types';
 import { getSettings, updateSettings, writeTurnedOn } from './settings';
 import { detectGpu, hasDedicatedGpu } from './gpu-detect';
@@ -21,6 +21,7 @@ import * as generator from './generator-service';
 import * as describer from './describe-service';
 import * as tags from './tags-service';
 import * as watch from './watch-service';
+import * as portfolio from './portfolio-service';
 import * as privacy from './privacy';
 import * as wallpaper from './wallpaper-service';
 import * as convert from './convert-service';
@@ -659,6 +660,29 @@ handle('stats:dashboard', () => {
   return { ...s, library: { photos: of('image').n, videos: of('video').n, bytes: of('image').bytes + of('video').bytes, people, watched: tags.tagStore().watchedPaths().length, drives: watch.status().length }, labels,
     recent: privacy.entries(watch.newest(80)).filter(e => !e.hidden).slice(0, 24) };
 });
+// 1.2.2 (PIX-2): the Home slideshow's photos: random, or narrowed to a label, starred photos or a folder; hidden ones never.
+handle('home:slides', async (o: SlideFilter) => {
+  const under = o.folder ? o.folder.replace(/[\\/]+$/, '').toLowerCase() : null;
+  const inFolder = (p: string) => !under || p.toLowerCase().startsWith(under + path.sep) || p.toLowerCase().startsWith(under + '/');
+  let list: MediaEntry[];
+  if (o.label || o.minStars) {
+    if (o.label && !privacy.filterAllowed([o.label])) return [];
+    list = (await tags.query({ labels: o.label ? [o.label] : [], mode: 'all', minStars: o.minStars ?? 0 }, '')).filter(m => m.kind === 'image' && !m.offline && inFolder(m.path));
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  } else list = watch.randomImages(300, o.folder);
+  return privacy.entries(list).filter(e => !e.hidden).slice(0, 80).map(({ path: p, name, kind, size, mtime }) => ({ path: p, name, kind, size, mtime }));
+});
+// 1.2.2 (PIX-5): People Portfolio, read from its backups.
+const portfolioStatus = () => portfolio.folders(getSettings().portfolio, n => watch.dirsNamed(n));
+handle('portfolio:status', async () => portfolioStatus());
+handle('portfolio:setDir', async (dir: string | null) => { updateSettings({ portfolio: { ...getSettings().portfolio, dir } }); return portfolioStatus(); });
+handle('portfolio:setFolder', async (id: string, p: string | null) => {
+  const folders = { ...getSettings().portfolio.folders };
+  if (p) folders[id] = p; else delete folders[id];
+  updateSettings({ portfolio: { ...getSettings().portfolio, folders } });
+  return portfolioStatus();
+});
+handle('portfolio:match', async (labels: string[]) => portfolio.match(getSettings().portfolio, labels));
 handle('app:pipAgain', () => { if (win?.isMinimized() && getSettings().pipOnMinimize) win.webContents.executeJavaScript('window.__pixhavenPip?.(true)', true).catch(() => {}); });
 handle('app:restore', () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); });   // 1.2.1: back from the small window
 handle('player:watchedPaths', () => tags.tagStore().watchedPaths());                        // 1.1.4: Watched filter

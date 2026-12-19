@@ -177,7 +177,8 @@ export default async function run(win, app) {
     const want = ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Image Generator', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings'];
     await nav('Settings');
     const options = await js(`[...document.querySelectorAll('[data-testid=look-picker] [role=radio]')].map(b => b.dataset.lookOption + ':' + b.getAttribute('aria-checked'))`);
-    check('Settings → Appearance: Lumen, Darkroom and Studio, Lumen in use', JSON.stringify(options) === JSON.stringify(['lumen:true', 'darkroom:false', 'studio:false']), options.join(' '));
+    // 1.2.2 (PIX-3): five more looks after these three.
+    check('Settings → Appearance: Lumen, Darkroom and Studio (then the 1.2.2 looks), Lumen in use', JSON.stringify(options) === JSON.stringify(['lumen:true', 'darkroom:false', 'studio:false', 'glass:false', 'spatial:false', 'skeuo:false', 'liquid:false', 'maximal:false']), options.join(' '));
     for (const look of ['darkroom', 'studio']) {
       await nav('Settings');
       await js(`document.querySelector('[data-testid=look-picker] [data-look-option=${look}]').click()`);

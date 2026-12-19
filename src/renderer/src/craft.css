@@ -1,0 +1,62 @@
+/* 1.2.2 (PIX-4): the crafted interactions' looks and motion. Everything stops for "reduce motion". */
+
+/* Toggle squash: the knob stretches while pressed and springs as it travels. */
+.ph-toggle > span { transition: left .32s cubic-bezier(.3, 1.5, .5, 1), width .18s ease; }
+.ph-toggle:active > span { width: 26px; }
+.ph-toggle[aria-checked="true"]:active > span { left: 16px; }
+
+/* Tap pill glide: the chosen option's pill glides to the new one (ui.tsx Segmented, ThemeSwitch). */
+.ph-glide { position: relative; isolation: isolate; }
+.ph-glide-pill { position: absolute; z-index: -1; top: var(--pill-top, 2px); bottom: var(--pill-top, 2px); left: 0; border-radius: inherit;
+  transition: transform .38s cubic-bezier(.3, 1.3, .5, 1), width .38s cubic-bezier(.3, 1.3, .5, 1); }
+.ph-glide-pill:not([data-ready]) { transition: none; }
+
+/* Origin-aware menus: menus and popovers grow out of what opened them (data-origin, default top left). */
+[role="menu"], .ph-pop { animation: ph-pop .18s cubic-bezier(.2, .9, .3, 1.1) both; transform-origin: var(--origin, top left); }
+[role="menu"][data-origin="bottom-right"], .ph-pop[data-origin="bottom-right"] { --origin: bottom right; }
+[role="menu"][data-origin="top-right"], .ph-pop[data-origin="top-right"] { --origin: top right; }
+[role="menu"][data-origin="bottom-left"], .ph-pop[data-origin="bottom-left"] { --origin: bottom left; }
+@keyframes ph-pop { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+
+/* Velocity tilt: tiles lean with the speed of the mouse (craftMotion.ts sets --tilt-x / --tilt-y). */
+[data-tilt] { transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); transition: transform .45s cubic-bezier(.2, .9, .3, 1.2); will-change: transform; }
+
+/* Number odometer */
+.ph-odometer { font-variant-numeric: tabular-nums; }
+.ph-odo-digit { display: inline-block; height: 1.15em; line-height: 1.15em; overflow: hidden; vertical-align: bottom; }
+.ph-odo-digit > span { display: block; transition: transform .9s cubic-bezier(.2, .9, .25, 1.05); }
+.ph-odo-digit > span::before { content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9"; white-space: pre; display: block; }
+.ph-odo-char::before { content: attr(data-c); white-space: pre; }
+
+/* Skeleton handoff */
+.ph-skeleton { background: linear-gradient(90deg, var(--panel-2) 0%, color-mix(in srgb, var(--muted) 22%, var(--panel-2)) 45%, var(--panel-2) 90%); background-size: 220% 100%; animation: ph-shimmer 1.2s linear infinite; }
+@keyframes ph-shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+.ph-handoff { animation: ph-handoff .45s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes ph-handoff { from { opacity: 0; filter: blur(4px); transform: translateY(3px); } to { opacity: 1; filter: none; transform: none; } }
+img.ph-img-handoff { animation: ph-handoff .5s ease both; }
+
+/* Hold to confirm */
+.ph-hold-fill { transition: width .08s linear; }
+.ph-hold[data-hold] { transform: scale(.97); }
+.ph-hold { transition: transform .15s; }
+
+/* Button to progress: the % sits after the label (not part of its text). */
+.ph-progress-btn.is-progress::after { content: attr(data-progress); position: relative; margin-left: .5rem; font-variant-numeric: tabular-nums; opacity: .85; }
+
+/* Dark mode wipe: the new theme grows in a circle from the switch (themeWipe.ts). */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: ph-wipe .6s cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes ph-wipe { from { clip-path: circle(0 at var(--wipe-x, 50%) var(--wipe-y, 0)); } to { clip-path: circle(var(--wipe-r, 150vmax) at var(--wipe-x, 50%) var(--wipe-y, 0)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  [role="menu"], .ph-pop, .ph-handoff, img.ph-img-handoff, ::view-transition-new(root) { animation: none !important; }
+  [data-tilt] { transform: none !important; }
+  .ph-odo-digit > span, .ph-toggle > span, .ph-glide-pill { transition: none !important; }
+}
+
+/* 1.2.2 (PIX-2) Home slideshow: each photo fades in over the last and drifts slowly. */
+.ph-slide { animation: ph-slide-in 1.1s ease both; }
+@keyframes ph-slide-in { from { opacity: 0; } to { opacity: 1; } }
+.ph-kenburns { animation: ph-kenburns linear both; transform-origin: 60% 40%; }
+@keyframes ph-kenburns { from { transform: scale(1.02); } to { transform: scale(1.1) translate(-1%, -1%); } }
+@media (prefers-reduced-motion: reduce) { .ph-slide, .ph-kenburns { animation: none !important; } }

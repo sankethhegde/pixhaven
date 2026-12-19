@@ -84,9 +84,10 @@ export interface Settings {
   generator: GeneratorSettings;
   lite: LiteSettings;        // 1.1.2 Light mode (called Saver mode on screen since 1.2.0)
   background: AppBackground; // 1.2.0: a picture behind the whole app
-  look: AppLook;              // 1.2.1: Lumen, Darkroom or Studio (Settings → Appearance)
+  look: AppLook;              // 1.2.1: Lumen, Darkroom or Studio; 1.2.2: Glass, Spatial, Skeuomorphic, Liquid glass, Maximal
   miniPlayer: boolean;        // 1.2.1: a video keeps playing in a small player when you go to another tab
   pipOnMinimize: boolean;     // 1.2.1: minimising PixHaven moves the playing video into a small window on the desktop
+  portfolio: PortfolioSettings; // 1.2.2 (PIX-5): People Portfolio's backup folder and where its photo folders are here
   version: number;           // settings format (migrations in settings.ts)
 }
 
@@ -627,5 +628,22 @@ export interface Dashboard {
   labels: { name: string; count: number; color: string | null }[];   // most used first; hidden labels left out
   recent: MediaEntry[];   // 1.2.1: the newest photos and videos (hidden ones left out), newest first
 }
+/** 1.2.2 (PIX-5) People Portfolio: the folder its automatic backups go to, and for each of its local photo folders
+ * (by its id there) the folder on this PC it is. */
+export interface PortfolioSettings { dir: string | null; folders: Record<string, string> }
+/** A local photo folder People Portfolio uses, and the folder here it was matched to (null: not yet). */
+export interface PortfolioFolder { id: string; name: string; path: string | null; suggested: string | null; photos: number }
+/** What PixHaven read from People Portfolio's newest backup. */
+export interface PortfolioStatus { dir: string | null; file: string | null; exportedAt: string | null; people: number; error?: string; folders: PortfolioFolder[] }
+/** A person from People Portfolio whose name matches one of a video's labels. */
+export interface PortfolioPerson {
+  id: string; name: string; bio: string | null; age: number | null; nationality: string | null;
+  labels: string[]; links: { platform: string; url: string; title?: string }[];
+  photo: string | null;            // clearup://img/… on this PC or from Attic; null: initials (Google Drive or not found)
+  photoNote: string | null;        // why there is no photo, when it is worth saying
+  label: string;                   // the video's label it matched
+}
+/** 1.2.2 (PIX-2): which photos the Home slideshow shows (none set: random from every watched folder). */
+export interface SlideFilter { label?: number | null; minStars?: number; folder?: string | null }
 /** 1.2.1: how PixHaven looks; each has a light and a dark version. */
-export type AppLook = 'lumen' | 'darkroom' | 'studio';
+export type AppLook = 'lumen' | 'darkroom' | 'studio' | 'glass' | 'spatial' | 'skeuo' | 'liquid' | 'maximal';   // 1.2.2 (PIX-3): five more

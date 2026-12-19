@@ -14,6 +14,9 @@ import * as T from '../tags';
 import * as P from '../positions';
 import { appSettings, useLite } from '../lite';
 import { MiniFrame } from './MiniPlayer';
+import { SwipeRow } from './craft';
+import { PortfolioPanel } from './PortfolioPanel';
+import { Recommended } from './Recommended';
 import { SETTINGS_EVENT } from '../background';
 import { api } from '../api';
 
@@ -114,9 +117,12 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
           const now = i === index;
           const stars = T.tagsOf(e.path)?.stars ?? 0;
           return (
-            <button key={e.path} onClick={() => onIndex(i)} data-up-next={e.name} data-now-playing={now || undefined}
-              className={`w-full flex gap-2.5 p-1.5 rounded-lg text-left ${now ? 'bg-accent-soft' : 'hover:bg-panel-2'}`} title={e.name}>
-              <div className="relative w-36 shrink-0 aspect-video rounded-md overflow-hidden bg-panel-2 flex items-center justify-center">
+            // 1.2.2 (PIX-4 swipe actions): drag a row left to mark it watched (or not).
+            <SwipeRow key={e.path} className="rounded-lg" action={P.isWatched(e.path) ? 'Not watched' : '✓ Watched'}
+              onAction={() => void api.player.setWatched(e.path, !P.isWatched(e.path), inf?.duration ?? 0)}>
+            <button onClick={() => onIndex(i)} data-up-next={e.name} data-now-playing={now || undefined}
+              className={`w-full flex gap-2.5 p-1.5 rounded-lg text-left ${now ? 'bg-accent-soft' : 'bg-bg hover:bg-panel-2'}`} title={e.name}>
+              <div className="relative w-36 shrink-0 aspect-video rounded-md overflow-hidden bg-panel-2 flex items-center justify-center" data-tilt>
                 {inf?.thumb ? <img src={inf.thumb} alt="" className="w-full h-full object-cover" draggable={false} loading="lazy" /> : <Icon name="video" size={18} className="text-muted" />}
                 {inf?.duration ? <span className="absolute bottom-1 right-1 text-[10px] px-1 rounded bg-black/75 text-white">{fmtClock(inf.duration)}</span> : null}
                 {now && <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white text-[11px] font-semibold">▶ Playing</span>}
@@ -128,6 +134,7 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
                 {stars > 0 && <Stars value={stars} size={11} />}
               </div>
             </button>
+            </SwipeRow>
           );
         })}
       </div>
@@ -186,10 +193,12 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
           </div>
           {theatre ? (
             <div className="flex gap-6 px-6 max-w-[1400px] mx-auto">
-              <div className="flex-1 min-w-0">{about}{!lite.off('people') && <div className="pb-6"><VideoPeople item={item} auto={!lite.battery} /></div>}</div>
+              {/* 1.2.2: People Portfolio (PIX-5) above "People in this video", and the recommendations (PIX-6) under them */}
+              <div className="flex-1 min-w-0">{about}<PortfolioPanel item={item} />{!lite.off('people') && <div className="pb-2"><VideoPeople item={item} auto={!lite.battery} /></div>}
+                <div className="pb-6"><Recommended items={items} index={index} infos={infos} onIndex={onIndex} /></div></div>
               <div className="w-[380px] shrink-0 py-3">{upNext}</div>
             </div>
-          ) : about}
+          ) : <>{about}<PortfolioPanel item={item} /><div className="pb-6"><Recommended items={items} index={index} infos={infos} onIndex={onIndex} /></div></>}
         </div>
         {!theatre && <div className="w-[360px] shrink-0 min-h-0 flex flex-col pb-3">{upNext}</div>}
       </div>

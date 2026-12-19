@@ -181,6 +181,7 @@ export default async function run(win, app) {
     // ---- Home: recently played ----
     await js(`[...document.querySelectorAll('nav button')].find(b => b.innerText === 'Home').click()`);
     await waitFor('Recently played', 8000);
+    await waitFor(async () => js(`document.querySelectorAll('[data-recent]').length >= 2`), 8000).catch(() => {});
     const recent = await js(`[...document.querySelectorAll('[aria-label="Recently played"] button')].map(b => b.title.split(/[\\\\/]/).pop())`);
     check('Home lists recently played videos', recent.includes('two tracks.mkv') && recent.includes('clip h264.mp4'), recent.join(', '));
     await shot('06-home-recent');

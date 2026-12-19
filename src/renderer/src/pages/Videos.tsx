@@ -9,6 +9,7 @@ import { MediaGrid } from '../components/MediaGrid';
 import { DetailsCard, useDetailsOpen } from '../components/DetailsCard';
 import { WatchPage } from '../components/WatchPage';
 import { gotoPage } from '../lite';
+import { SearchExpand } from '../components/craft';
 import { FilterBar, NO_FILTER, filterActive } from '../components/Tags';
 import { Button, Icon, Notice, Segmented } from '../components/ui';
 import * as T from '../tags';
@@ -199,16 +200,15 @@ export function Videos({ active }: { active: boolean }) {
         <span className="text-sm text-muted" data-testid="videos-count">
           {items === null ? 'Loading…' : `${shown.length.toLocaleString()} video${shown.length === 1 ? '' : 's'}${shown.length ? ` · ${fmtBytes(totalSize)}` : ''}${here.length ? ` · ${watchedN.toLocaleString()} watched` : ''}${total?.truncated ? ` (the newest ${items.length.toLocaleString()} of ${total.total.toLocaleString()})` : ''}`}
         </span>
-        <div className="ml-auto relative w-64">
-          <Icon name="search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search videos by name" aria-label="Search videos"
-            onKeyDown={e => { if (e.key === 'Escape') { setQuery(''); (e.target as HTMLInputElement).blur(); } }}
-            className="w-full h-8 rounded-lg bg-panel-2 border border-line pl-8 pr-2 text-sm outline-none focus:border-accent" />
+        {/* 1.2.2 (PIX-4 search expand) */}
+        <div className="ml-auto">
+          <SearchExpand value={query} onChange={setQuery} placeholder="Search videos by name" label="Search videos"
+            onKeyDown={e => { if (e.key === 'Escape') { setQuery(''); (e.target as HTMLInputElement).blur(); } }} />
         </div>
         <div className="relative">
           <Button className="!h-8" variant="primary" onClick={() => setAdding(!adding)} aria-expanded={adding}><Icon name="plus" size={15} />Add a drive or folder</Button>
           {adding && (
-            <div className="absolute right-0 top-10 z-30 w-80 rounded-xl bg-panel border border-line shadow-2xl p-2" role="menu" aria-label="Add a drive or folder">
+            <div className="absolute right-0 top-10 z-30 w-80 rounded-xl bg-panel border border-line shadow-2xl p-2" role="menu" data-origin="top-right" aria-label="Add a drive or folder">
               <div className="px-2 py-1.5 text-xs text-muted">Its videos are found in the background and kept up to date.</div>
               {!drives.length && <div className="px-2 h-9 flex items-center text-sm text-muted" role="status">Looking for drives…</div>}
               {unwatchedDrives.map(d => (

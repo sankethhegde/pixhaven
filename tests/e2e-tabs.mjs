@@ -78,7 +78,7 @@ export default async function run(win, app) {
     win.webContents.setBackgroundThrottling(false);
     fs.mkdirSync(OUT, { recursive: true });
     const { video, photo } = await makeFixture();
-    await js(`localStorage.removeItem('lib.tabs'); localStorage.removeItem('details.open')`);
+    await js(`localStorage.removeItem('lib.tabs'); localStorage.removeItem('details.open'); localStorage.removeItem('conv.options')`);
     await setLib({ view: 'grid', size: 'm', type: 'all', sortBy: 'name', sortDesc: false, lastDir: null });
     await waitFor('Your library at a glance');
 

@@ -147,7 +147,7 @@ export default function App() {
   const similarPicture = (p: string) => { setSimilarReq({ path: p, n: Date.now() }); setPage('generator'); };
   const bg = settings.background?.path ? settings.background : null;
   const look = settings.look ?? 'lumen';
-  const rail = look === 'lumen';
+  const rail = look !== 'darkroom' && look !== 'studio';   // 1.2.2: the five newer looks use Lumen's rail and Home
   const cpuMode = settings.cpuOnly || (gpu !== null && !gpu.ok);
 
   const railFoot = (
@@ -165,7 +165,7 @@ export default function App() {
         </button>
       )}
       {showQueue && queue.length > 0 && (
-        <div className="absolute bottom-3 left-full ml-2 w-72 rounded-xl border border-line bg-panel shadow-2xl p-2 z-30" role="dialog" aria-label="Job queue">
+        <div className="ph-pop absolute bottom-3 left-full ml-2 w-72 rounded-xl border border-line bg-panel shadow-2xl p-2 z-30" data-origin="bottom-left" role="dialog" aria-label="Job queue">
           <div className="text-xs font-semibold text-muted px-2 py-1">Jobs run one after another</div>
           {queue.map((q, i) => (
             <div key={q.id} className="flex items-center gap-2 px-2 h-9 text-sm">

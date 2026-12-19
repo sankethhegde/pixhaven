@@ -9,6 +9,8 @@ import { liteOff } from '@shared/types';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { BackgroundPicker } from '../components/BackgroundPicker';
 import { LookPicker } from '../components/LookPicker';
+import { Collapse, HoldButton, Odometer, Skeleton } from '../components/craft';
+import { Slideshow } from '../components/Slideshow';
 import type { Dashboard, MediaEntry, MediaInfo, RecentVideo, Settings } from '@shared/types';
 
 interface Props {
@@ -100,7 +102,9 @@ export function Home(props: Props) {
               <Tile n={d?.counts.wallpapers} label="Wallpapers" />
             </div>
           </Card>
-          <Card title="Recently played" className="lg:col-start-2" testid="home-recent">
+          {/* 1.2.2 (PIX-2) */}
+          <Slideshow onOpenFolder={props.onOpenFolder} className="min-h-[260px]" />
+          <Card title="Recently played" testid="home-recent">
             <RecentVideos onPlay={onPlay} />
           </Card>
           <Card title="Top labels" aside="hidden labels left out" testid="home-labels">
@@ -200,9 +204,9 @@ function useThumbs(list: MediaEntry[] | undefined): Record<string, MediaInfo> {
 /** One recent photo or video: a video plays, a photo opens its folder in the Library. */
 function RecentTile({ e, info, onPlay, onOpenFolder, className = '', square = false }: { e: MediaEntry; info?: MediaInfo; onPlay: (p: string) => void; onOpenFolder: (p: string) => void; className?: string; square?: boolean }) {
   return (
-    <button onClick={() => (e.kind === 'video' ? onPlay(e.path) : onOpenFolder(e.path))} title={e.name} data-recent-media={e.name}
+    <button onClick={() => (e.kind === 'video' ? onPlay(e.path) : onOpenFolder(e.path))} title={e.name} data-recent-media={e.name} data-tilt
       className={`group relative overflow-hidden bg-panel-2 flex items-center justify-center ${square ? '' : 'rounded-[3px]'} ${className}`}>
-      {info?.thumb ? <img src={info.thumb} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" draggable={false} />
+      {info?.thumb ? <img src={info.thumb} alt="" className="ph-img-handoff absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" draggable={false} />
         : <Icon name={e.kind === 'video' ? 'video' : 'image'} size={22} className="text-muted" />}
       {e.kind === 'video' && info?.duration ? <span className="absolute right-1.5 bottom-1.5 text-[11px] px-1.5 rounded bg-black/65 text-white tabular">{fmtClock(info.duration)}</span> : null}
       <span className="absolute inset-0 ring-1 ring-inset ring-white/0 group-hover:ring-white/30 transition" />
@@ -282,11 +286,12 @@ function DarkroomHome(p: Props & Shared) {
             <div className="mt-2">
               {DONE.map(x => (
                 <div key={x.label} className="flex justify-between py-[9px] border-b border-dashed border-line last:border-0 text-[13.5px]">
-                  <span className="text-fg/85">{x.label}</span><b className="font-semibold tabular">{d ? num(x.key(d)) : '–'}</b>
+                  <span className="text-fg/85">{x.label}</span><b className="font-semibold tabular"><Num v={d ? num(x.key(d)) : undefined} w="w-8 h-4" /></b>
                 </div>
               ))}
             </div>
           </DCard>
+          <Slideshow onOpenFolder={onOpenFolder} rounded="rounded-md" className="min-h-[240px]" />
           <DCard title="Continue watching" testid="home-recent" className="lg:col-span-2">
             <RecentVideos onPlay={onPlay} />
           </DCard>
@@ -311,7 +316,7 @@ function DCard({ title, aside, testid, className = '', children }: { title: stri
     </section>
   );
 }
-const DStat = ({ v, l }: { v: string; l: string }) => <div className="min-w-0"><div className="font-display font-semibold text-2xl tracking-[-0.02em] tabular truncate">{v}</div><div className="text-[12.5px] text-muted">{l}</div></div>;
+const DStat = ({ v, l }: { v: string; l: string }) => <div className="min-w-0"><div className="font-display font-semibold text-2xl tracking-[-0.02em] tabular truncate"><Num v={v} /></div><div className="text-[12.5px] text-muted">{l}</div></div>;
 
 // ---------------- Studio ----------------
 function StudioHome(p: Props & Shared) {
@@ -322,7 +327,7 @@ function StudioHome(p: Props & Shared) {
   const days = d?.time.days14 ?? [];
   const max = Math.max(1, ...days.map(x => x.seconds));
   const kpi = (v: string, l: ReactNode, testid?: string) => (
-    <div className="px-6 py-4 border-r border-line last:border-0 min-w-0" data-testid={testid}><b className="block text-[26px] font-semibold tracking-[-0.02em] tabular truncate">{v}</b><span className="text-[12.5px] text-muted">{l}</span></div>
+    <div className="px-6 py-4 border-r border-line last:border-0 min-w-0" data-testid={testid}><b className="block text-[26px] font-semibold tracking-[-0.02em] tabular truncate"><Num v={v} /></b><span className="text-[12.5px] text-muted">{l}</span></div>
   );
   return (
     <div className="h-full flex flex-col min-h-0">
@@ -348,6 +353,7 @@ function StudioHome(p: Props & Shared) {
       </div>
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_380px] overflow-auto lg:overflow-hidden">
         <div className="min-h-0 lg:overflow-y-auto px-6 py-5 space-y-6">
+          <Slideshow onOpenFolder={onOpenFolder} rounded="rounded-[10px]" className="h-[260px]" />
           <section>
             <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Added recently</h2><button className="text-[12.5px] text-accent hover:underline" onClick={onLibrary}>Open Library</button></div>
             {!d ? null : !recent.length ? <p className="text-sm text-muted mt-3">Nothing here yet. Add a drive or folder in Videos or Library.</p> : (
@@ -374,7 +380,7 @@ function StudioHome(p: Props & Shared) {
           <section data-testid="home-done">
             <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Done with PixHaven</h2><span className="text-xs text-muted">all time</span></div>
             <table className="w-full mt-2 text-[13.5px]"><tbody>
-              {DONE.map(x => <tr key={x.label} className="border-b border-line/70"><td className="py-[7px] text-fg/85">{x.label}</td><td className="py-[7px] text-right font-medium tabular">{d ? num(x.key(d)) : '–'}</td></tr>)}
+              {DONE.map(x => <tr key={x.label} className="border-b border-line/70"><td className="py-[7px] text-fg/85">{x.label}</td><td className="py-[7px] text-right font-medium tabular"><Num v={d ? num(x.key(d)) : undefined} w="w-8 h-4" /></td></tr>)}
             </tbody></table>
           </section>
           <section data-testid="home-labels">
@@ -405,14 +411,19 @@ function Card({ title, aside, children, className = '', testid }: { title: strin
   );
 }
 
+/** A number that rolls into place (PIX-4 odometer); a shimmering stand-in until it is known (skeleton handoff). */
+function Num({ v, w = 'w-16 h-7' }: { v: string | undefined; w?: string }) {
+  return <Skeleton ready={v !== undefined && v !== '–'} className={w}><Odometer value={v ?? ''} /></Skeleton>;
+}
+
 function Stat({ value, label }: { value: string; label: string }) {
-  return <div className="min-w-0"><div className="text-[26px] leading-tight font-extrabold tabular truncate" title={value}>{value}</div><div className="text-xs text-muted">{label}</div></div>;
+  return <div className="min-w-0"><div className="text-[26px] leading-tight font-extrabold tabular truncate" title={value}><Num v={value} /></div><div className="text-xs text-muted">{label}</div></div>;
 }
 
 function Tile({ n, label, title }: { n: number | undefined; label: string; title?: string }) {
   return (
     <div className="rounded-xl bg-panel-2 px-3.5 py-3 min-w-0" title={title}>
-      <div className="text-[22px] leading-tight font-extrabold tabular">{n === undefined ? '–' : num(n)}</div>
+      <div className="text-[22px] leading-tight font-extrabold tabular"><Num v={n === undefined ? undefined : num(n)} w="w-10 h-6" /></div>
       <div className="text-xs text-muted truncate">{label}</div>
     </div>
   );
@@ -478,6 +489,10 @@ function TopLabels({ labels }: { labels: Dashboard['labels'] | null }) {
 function RecentVideos({ onPlay }: { onPlay: (path: string) => void }) {
   const [list, setList] = useState<RecentVideo[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, MediaInfo>>({});
+  // 1.2.2 (PIX-4 delete collapse): removed ones fold away first, then leave the list.
+  const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const remove = (p: string) => { void api.player.clearRecent([p]); setLeaving(l => new Set(l).add(p)); };
+  const gone = (p: string) => { setList(l => (l ?? []).filter(x => x.path !== p)); setLeaving(l => { const n = new Set(l); n.delete(p); return n; }); };
   useEffect(() => {
     const add = (i: MediaInfo[]) => setThumbs(t => { const n = { ...t }; for (const x of i) n[x.path] = x; return n; });
     const off = api.onLibThumb(i => add([i]));
@@ -494,13 +509,14 @@ function RecentVideos({ onPlay }: { onPlay: (path: string) => void }) {
     <div className="mt-3" aria-label="Recently played">
       <div className="flex gap-3 overflow-x-auto pb-1">
         {list.map(v => (
-          <button key={v.path} onClick={() => onPlay(v.path)} title={v.path} className="group shrink-0 w-52 text-left" data-recent={name(v.path)}>
-            <div className="relative aspect-video rounded-xl overflow-hidden bg-panel-2 flex items-center justify-center ring-1 ring-line group-hover:ring-accent transition">
+          <Collapse key={v.path} axis="x" leaving={leaving.has(v.path)} onGone={() => gone(v.path)}>
+          <button onClick={() => onPlay(v.path)} title={v.path} className="group shrink-0 w-52 text-left" data-recent={name(v.path)}>
+            <div className="relative aspect-video rounded-xl overflow-hidden bg-panel-2 flex items-center justify-center ring-1 ring-line group-hover:ring-accent transition" data-tilt>
               <span role="button" tabIndex={0} aria-label={`Remove ${name(v.path)} from Recently played`} title="Remove from Recently played"
-                onClick={e => { e.stopPropagation(); void api.player.clearRecent([v.path]).then(() => setList(l => (l ?? []).filter(x => x.path !== v.path))); }}
-                onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); void api.player.clearRecent([v.path]).then(() => setList(l => (l ?? []).filter(x => x.path !== v.path))); } }}
+                onClick={e => { e.stopPropagation(); remove(v.path); }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); remove(v.path); } }}
                 className="absolute top-1.5 right-1.5 z-10 h-6 w-6 rounded-full bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black"><Icon name="x" size={12} /></span>
-              {thumbs[v.path]?.thumb ? <img src={thumbs[v.path].thumb!} alt="" className="h-full w-full object-cover" /> : <Icon name="video" size={24} className="text-muted" />}
+              {thumbs[v.path]?.thumb ? <img src={thumbs[v.path].thumb!} alt="" className="ph-img-handoff h-full w-full object-cover" /> : <Icon name="video" size={24} className="text-muted" />}
               {v.duration > 0 && v.position >= 5 && (
                 <div className="absolute bottom-2 inset-x-2 h-1 rounded-full bg-white/25"><div className="h-full rounded-full bg-white" style={{ width: `${Math.min(100, (v.position / v.duration) * 100)}%` }} /></div>
               )}
@@ -510,11 +526,13 @@ function RecentVideos({ onPlay }: { onPlay: (path: string) => void }) {
               <div className="text-xs text-muted">{v.duration > 0 && v.position >= v.duration - 1 ? `Watched · ${fmtClock(v.duration)}` : v.position >= 5 ? `${fmtClock(Math.max(0, v.duration - v.position))} left` : fmtClock(v.duration)}</div>
             </div>
           </button>
+          </Collapse>
         ))}
       </div>
       {/* 1.0.9: take them off here (where each was left is kept, so they still carry on where you stopped) */}
-      <button className="mt-2 text-xs text-accent hover:underline" data-testid="clear-recent" title="Take every video off Recently played. They still carry on where you stopped."
-        onClick={() => { void api.player.clearRecent().then(() => setList([])); }}>Clear all</button>
+      {/* 1.2.2 (PIX-4 hold to confirm): hold the mouse on it; everything folds away. */}
+      <HoldButton className="mt-2 text-xs text-accent hover:underline rounded px-1 -mx-1" data-testid="clear-recent" holdLabel="Hold to take every video off Recently played. They still carry on where you stopped."
+        onConfirm={() => { void api.player.clearRecent(); setLeaving(new Set(list.map(v => v.path))); }}>Clear all (hold)</HoldButton>
     </div>
   );
 }

@@ -1,10 +1,12 @@
 // Settings (GEN-03/04/05): GPU, low-spec mode, tile size, threads, output folder, theme, logs, licences.
 import { useEffect, useState, type ReactNode } from 'react';
-import type { DescribeStatus, GenStatus, GpuStatus, ModelDownload, ModelId, Settings, Theme, UpdateStatus } from '@shared/types';
+import type { DescribeStatus, GenStatus, GpuStatus, ModelDownload, ModelId, PortfolioFolder, PortfolioStatus, Settings, Theme, UpdateStatus } from '@shared/types';
 import { api, errorText, fmtBytes } from '../api';
 import { Button, Icon, Notice, Segmented, Toggle } from '../components/ui';
 import { BackgroundPicker } from '../components/BackgroundPicker';
 import { LookPicker } from '../components/LookPicker';
+import { themeWipe } from '../themeWipe';
+import { HoldButton } from '../components/craft';
 import { LabelsSettings } from '../components/LabelsSettings';
 import { ShortcutsSettings, WatchedSettings } from '../components/WatchedSettings';
 import { LITE_FEATURES } from '@shared/types';
@@ -67,7 +69,7 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
             <LookPicker settings={settings} onSettings={onSettings} />
           </div>
           <Row label="Theme">
-            <Segmented<Theme> label="Theme" value={settings.theme} onChange={theme => set({ theme })}
+            <Segmented<Theme> label="Theme" value={settings.theme} onChange={theme => void themeWipe(() => set({ theme }))}
               options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
           </Row>
           {/* 1.2.0: a picture behind the whole app */}
@@ -235,12 +237,16 @@ export function SettingsPage({ settings, gpu, dedicated, version, onSettings, on
           </Row>
         </Card>
 
+        {/* 1.2.2 (PIX-5) */}
+        <PortfolioCard />
+
         <Card title="Media library">
           <Row label="Show system folders" hint="Windows, Program Files, AppData, the Recycle Bin and hidden folders. Off keeps the library to your own files.">
             <Toggle label="Show system folders" checked={settings.library.showSystem} onChange={v => set({ library: { ...settings.library, showSystem: v } })} />
           </Row>
           <Row label="Thumbnail cache" hint={<>Thumbnails are kept so folders open instantly next time (up to about 2 GB; the oldest are dropped first). {thumbBytes !== null && <>Now using <b>{fmtBytes(thumbBytes)}</b>.</>}</>}>
-            <Button disabled={!thumbBytes} onClick={async () => { await api.lib.clearCache(); setThumbBytes(await api.lib.cacheSize()); }}>Clear</Button>
+            <HoldButton disabled={!thumbBytes} className="h-9 px-3.5 rounded-lg border border-line bg-panel text-sm font-medium disabled:opacity-50" holdLabel="Hold to clear the thumbnail cache"
+              onConfirm={async () => { await api.lib.clearCache(); setThumbBytes(await api.lib.cacheSize()); }}>Clear (hold)</HoldButton>
           </Row>
         </Card>
 
@@ -304,6 +310,43 @@ function HiddenSettings() {
           {p.hasPassword && <Button variant="danger" onClick={() => void askPassword('remove')}>Remove</Button>}
         </div>
       </Row>
+    </Card>
+  );
+}
+
+/** 1.2.2 (PIX-5): where People Portfolio's backups are, and which folder here each of its photo folders is. */
+function PortfolioCard() {
+  const [st, setSt] = useState<PortfolioStatus | null>(null);
+  useEffect(() => { void api.portfolio.status().then(setSt); }, []);
+  const chooseDir = async () => { const d = await api.openFolder('Choose the folder People Portfolio backs up to'); if (d) setSt(await api.portfolio.setDir(d)); };
+  const chooseFor = async (f: PortfolioFolder) => { const d = await api.openFolder(`Where is “${f.name || 'this folder'}” on this PC?`); if (d) setSt(await api.portfolio.setFolder(f.id, d)); };
+  return (
+    <Card title="People Portfolio">
+      <Row label="Backup folder" hint={<>When a video’s label is the name of someone in People Portfolio, their details and photo show on the watch page. PixHaven reads the newest automatic backup (people-backup-….json) that People Portfolio writes to this folder, and never changes it.{st?.file && <> Read <b>{st.people.toLocaleString()} people</b> from {st.file.split(/[\\/]/).pop()}{st.exportedAt ? `, saved ${new Date(st.exportedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}.</>}</>}>
+        <div className="flex items-center gap-2">
+          {st?.dir && <Button variant="ghost" onClick={async () => setSt(await api.portfolio.setDir(null))}>Stop</Button>}
+          <Button onClick={() => void chooseDir()} data-testid="portfolio-dir">{st?.dir ? 'Change…' : 'Choose…'}</Button>
+        </div>
+      </Row>
+      {st?.dir && <div className="text-xs text-muted break-all -mt-1" data-testid="portfolio-dir-path">{st.dir}</div>}
+      {st?.error && <Notice tone="warn">{st.error}</Notice>}
+      {!!st?.folders.length && (
+        <div className="space-y-2" data-testid="portfolio-folders">
+          <div className="text-sm font-medium">Photo folders</div>
+          <div className="text-xs text-muted">People Portfolio keeps its photos in folders it was given in the browser, which never says where they are. Show PixHaven each one once. Photos from Attic show by themselves; Google Drive photos show as initials.</div>
+          {st.folders.map(f => (
+            <div key={f.id} className="flex items-center gap-3 rounded-lg border border-line bg-panel-2 px-3 py-2" data-portfolio-folder={f.name || f.id}>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium truncate">{f.name || 'A folder without a name'} <span className="text-xs text-muted font-normal">· {f.photos} photo{f.photos === 1 ? '' : 's'} used</span></div>
+                <div className="text-xs text-muted truncate">{f.path ?? (f.suggested ? `Found in your library: ${f.suggested}` : 'Not matched yet')}</div>
+              </div>
+              {!f.path && f.suggested && <Button className="!h-8" variant="primary" onClick={async () => setSt(await api.portfolio.setFolder(f.id, f.suggested))}>Use this</Button>}
+              <Button className="!h-8" variant="ghost" onClick={() => void chooseFor(f)}>{f.path ? 'Change…' : 'Choose…'}</Button>
+              {f.path && <Button className="!h-8" variant="ghost" onClick={async () => setSt(await api.portfolio.setFolder(f.id, null))}>Clear</Button>}
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }
