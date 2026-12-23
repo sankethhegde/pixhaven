@@ -112,7 +112,7 @@ export function Videos({ active }: { active: boolean }) {
       if (!t || t.stars < filter.minStars) return false;
       return !filter.labels.length || (filter.mode === 'all' ? filter.labels.every(l => t.labels.includes(l)) : filter.labels.some(l => t.labels.includes(l)));
     })()));
-  }, [atticItems, query, filter, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [atticItems, query, filter, filterVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kindOf = useCallback((p: string): Source => {
     if (p.startsWith('attic://')) return 'attic';

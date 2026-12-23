@@ -71,7 +71,9 @@ export function Recommended({ items, index, infos, onIndex }: { items: MediaEntr
     return () => { live = false; };
   }, [item.path]);
   // Labels and stars of the whole list (the Up next list only loads what is on screen).
-  useEffect(() => { void T.loadFor(items.filter(e => e.kind === 'video').map(T.ref)); }, [items]);
+  // 1.2.4 (PIX-10): again only when the videos themselves differ, not each time the list is rebuilt.
+  const videoKey = useMemo(() => items.filter(e => e.kind === 'video').map(e => e.path).join('|'), [items]);
+  useEffect(() => { void T.loadFor(items.filter(e => e.kind === 'video').map(T.ref)); }, [videoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recs = useMemo(() => rank({
     items, index, people,

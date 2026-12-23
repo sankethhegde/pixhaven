@@ -21,6 +21,7 @@ sharp.cache({ files: 0 });
 export const THUMB_PX = 320;
 const SLOT_TIMEOUT_MS = 60_000;
 const PREVIEW_PX = 4096;
+const SCREEN_PX = 1920;
 const HEIF = ['heic', 'heif', 'hif'];
 const ext = (p: string) => path.extname(p).slice(1).toLowerCase();
 
@@ -104,6 +105,27 @@ export class ThumbCache {
     }
     const m = await sharp(file).metadata();
     return { url: `clearup://preview/${key}.jpg`, width: m.width ?? 0, height: m.height ?? 0, converted: true };
+  }
+
+  /**
+   * 1.2.4 (PIX-12): a copy no larger than the screen, for the Home slideshow (a 24-megapixel photo takes about 100 MB
+   * decoded, this about 10). Kept with the previews, so the same size limit and "Clear cache" cover it. A photo that is
+   * already small is shown as it is. The original is only read.
+   */
+  async screen(f: FileRef): Promise<string> {
+    const own = `clearup://img/${encodeURIComponent(f.path)}`;
+    const key = crypto.createHash('sha1').update(`${ThumbCache.key(f)}|${SCREEN_PX}`).digest('hex');
+    const file = this.previewFile(key);
+    if (!fs.existsSync(file)) {
+      const { img, width, height } = await openStill(f.path);
+      if (Math.max(width, height) <= SCREEN_PX && BROWSER_IMAGE_EXTENSIONS.includes(ext(f.path))) return own;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const part = `${file}.${crypto.randomUUID()}.part`;
+      await img.resize(SCREEN_PX, SCREEN_PX, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' })
+        .jpeg({ quality: 85 }).toFile(part);
+      fs.renameSync(part, file);
+    }
+    return `clearup://preview/${key}.jpg`;
   }
 
   sizeOnDisk(): Promise<number> {

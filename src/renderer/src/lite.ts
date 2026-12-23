@@ -20,8 +20,8 @@ export const GOTO_EVENT = 'pixhaven:goto';
 export const gotoPage = (page: string) => window.dispatchEvent(new CustomEvent(GOTO_EVENT, { detail: page }));
 
 /** Re-draws when Light mode or the power source changes. */
-export function useLite(): { off: (f: LiteFeature) => boolean; battery: boolean } {
+export function useLite(): { on: boolean; off: (f: LiteFeature) => boolean; battery: boolean } {
   const [, setN] = useState(0);
   useEffect(() => { const l = () => setN(n => n + 1); listeners.add(l); return () => { listeners.delete(l); }; }, []);
-  return { off: isOff, battery };
+  return { on: !!settings?.lite?.on, off: isOff, battery };
 }

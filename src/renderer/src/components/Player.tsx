@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNo
 import type { MediaEntry, MediaInfo, PlayerCaps, PlayInfo, PlayProblem, PlayStream, SubtitleCue, SubtitleTrack } from '@shared/types';
 import { api, errorText, fmtClock } from '../api';
 import { Icon } from './ui';
+import { useLite } from '../lite';
 import { ClearView, lowQuality } from './ClearView';
 import { Stars, TagEditor } from './Tags';
 import { MoreLikeThis } from './MoreLikeThis';
@@ -66,6 +67,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   // 1.2.3 (PIX-9): Clear view: by itself for 360p and below; the button turns it on or off for this video.
   const [clearChoice, setClearChoice] = useState<{ for: string; on: boolean } | null>(null);
   const [clearFailed, setClearFailed] = useState(false);
+  const lite = useLite();
   const [now, setNow] = useState(0);
   const [paused, setPaused] = useState(true);
   const [waiting, setWaiting] = useState(true);
@@ -372,7 +374,8 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   const thumb = infos.get(item.path)?.thumb;
   // 1.2.3 (PIX-9): Clear view, by itself for 360p and below unless turned off for this video; stronger on those.
   const autoClear = !!info && lowQuality(info.width, info.height);
-  const clearOn = !clearFailed && (clearChoice?.for === item.path ? clearChoice.on : autoClear);
+  // 1.2.4 (PIX-11): in Saver mode it never comes on by itself, only with its button or C.
+  const clearOn = !clearFailed && (clearChoice?.for === item.path ? clearChoice.on : autoClear && !lite.on);
   const clearAmount = autoClear ? 1 : 0.6;
   const btn = 'h-9 min-w-9 px-2 rounded-lg hover:bg-white/15 flex items-center justify-center gap-1 text-sm';
 
@@ -542,7 +545,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
           {stream && !clearFailed && (
             <button className={`${btn} ${clearOn ? 'bg-white/15 text-white' : 'text-white/80'}`} onClick={() => setClearChoice({ for: item.path, on: !clearOn })}
               aria-pressed={clearOn} aria-label="Clear view" data-testid="clear-button"
-              title={`Clear view: sharpens a soft, low-quality picture while it plays (the file is not changed). ${autoClear ? 'On by itself for this video (360p or less).' : 'Comes on by itself for 360p or less.'} (C)`}>
+              title={`Clear view: sharpens a soft, low-quality picture while it plays (the file is not changed). ${lite.on ? 'In Saver mode it stays off until you turn it on.' : autoClear ? 'On by itself for this video (360p or less).' : 'Comes on by itself for 360p or less.'} (C)`}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />{clearOn && <path d="M19 3l.6 1.4L21 5l-1.4.6L19 7l-.6-1.4L17 5l1.4-.6z" fill="currentColor" stroke="none" />}
               </svg>

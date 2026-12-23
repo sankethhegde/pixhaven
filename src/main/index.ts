@@ -680,6 +680,10 @@ handle('home:slides', async (o: SlideFilter) => {
   } else list = watch.randomImages(300, o.folder);
   return privacy.entries(list).filter(e => !e.hidden).slice(0, 80).map(({ path: p, name, kind, size, mtime }) => ({ path: p, name, kind, size, mtime }));
 });
+handle('home:slide', async (p: string) => {
+  if (!privacy.isVisible(p)) throw new Error('This item is hidden. Unlock hidden items to see it.');
+  return library.screenCopy(p);
+});   // 1.2.4 (PIX-12)
 // 1.2.2 (PIX-5): People Portfolio, read from its backups.
 const portfolioStatus = () => portfolio.folders(getSettings().portfolio, n => watch.dirsNamed(n));
 handle('portfolio:status', async () => portfolioStatus());

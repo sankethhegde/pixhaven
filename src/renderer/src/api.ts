@@ -287,6 +287,7 @@ interface Api {
   restoreWindow(): Promise<void>;   // 1.2.1
   pipAgain(): Promise<void>;
   slides(f: import('@shared/types').SlideFilter): Promise<import('@shared/types').MediaEntry[]>;   // 1.2.2 PIX-2
+  slide(path: string): Promise<string>;   // 1.2.4 PIX-12: the address of a screen-sized copy
   portfolio: {   // 1.2.2 PIX-5
     status(): Promise<import('@shared/types').PortfolioStatus>;
     setDir(dir: string | null): Promise<import('@shared/types').PortfolioStatus>;

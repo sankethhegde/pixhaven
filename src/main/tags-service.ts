@@ -11,7 +11,7 @@ import { mediaKind } from '@shared/types';
 import { getSettings, updateSettings } from './settings';
 import { log } from './logger';
 import { resourcesDir } from './engine';
-import { TagStore, fromCsv, quickFingerprint, toCsv, type ExportData, type FileRef } from './library/tags';
+import { TagStore, fromCsv, isDamagedFile, quickFingerprint, toCsv, type ExportData, type FileRef } from './library/tags';
 import { writeTags, writeTarget } from './library/xmp';
 import { TagReader } from './library/file-tags';
 import { manifestRootOf, movedFile as manifestMoved, remapManifest } from './sorter/people-manifest';
@@ -420,13 +420,17 @@ async function flushWrites(): Promise<void> {
       for (const f of unread) { const ft = got.get(f.path); if (ft && (await s.mergeFromFile(f, ft)).changed) changed.push(f.path); }
       if (changed.length) onFromFiles(changed);
     }
-    const jobs = refs.map(r => r.path).map(p => ({ file: p, ...s.writeState(p) }));
+    // 1.2.4 (PIX-13): a damaged file is not tried again until it changes.
+    const jobs = refs.filter(r => !s.unwritable(r)).map(r => r.path).map(p => ({ file: p, ...s.writeState(p) }));
     if (jobs.length) {
       const res = await writeTags(exiftoolPath(), jobs);
       for (const r of res) {
         const j = jobs.find(x => x.file === r.file)!;
         if (r.ok) { await s.written(r.file, j.labels); writeStats.written++; writeStats.failed = writeStats.failed.filter(f => f.path !== r.file); }
-        else { writeStats.failed = [{ path: r.file, reason: r.error ?? 'Could not write' }, ...writeStats.failed.filter(f => f.path !== r.file)].slice(0, 20); log('warn', `Could not write labels into ${r.file}: ${r.error}`); }
+        else {
+          const f = refs.find(x => x.path === r.file);
+          if (f && r.error && isDamagedFile(r.error)) s.setUnwritable(f, r.error);
+          writeStats.failed = [{ path: r.file, reason: r.error ?? 'Could not write' }, ...writeStats.failed.filter(f => f.path !== r.file)].slice(0, 20); log('warn', `Could not write labels into ${r.file}: ${r.error}`); }
       }
       log('info', `Wrote stars and labels into ${res.filter(r => r.ok).length} of ${res.length} file(s)`);
     }
@@ -456,7 +460,9 @@ export const hasPendingWrites = () => toWrite.size > 0 || writing;
 /** At start: changes the files never got (PixHaven closed before the write ran) are written now. */
 export function writeUnwritten(): number {
   if (!getSettings().library.writeToFiles) return 0;
-  const paths = tagStore().unwritten().filter(p => fs.existsSync(p));
+  const s = tagStore();
+  // 1.2.4 (PIX-13): damaged files that have not changed since the last try are left alone.
+  const paths = s.unwritten().filter(p => { try { const st = fs.statSync(p); return !s.unwritable({ path: p, size: st.size, mtime: st.mtimeMs }); } catch { return false; } });
   queueWrite(paths);
   return paths.length;
 }

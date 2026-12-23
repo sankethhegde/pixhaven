@@ -60,3 +60,7 @@ img.ph-img-handoff { animation: ph-handoff .5s ease both; }
 .ph-kenburns { animation: ph-kenburns linear both; transform-origin: 60% 40%; }
 @keyframes ph-kenburns { from { transform: scale(1.02); } to { transform: scale(1.1) translate(-1%, -1%); } }
 @media (prefers-reduced-motion: reduce) { .ph-slide, .ph-kenburns { animation: none !important; } }
+
+/* 1.2.4 (PIX-18): a card on Home's grid fills its place; what does not fit scrolls inside it. */
+.ph-dash > * { height: 100%; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.ph-dash > [data-testid="home-slideshow"] { overflow: hidden; }

@@ -25,8 +25,15 @@ function apply(u: TagUpdate, paths: string[]) {
   put(u.tags, paths);
   changed();
 }
-function put(tags: Record<string, MediaTags>, paths: string[]) {
-  for (const p of paths) { const t = tags[p]; if (t) state.tags.set(key(p), t); else state.tags.delete(key(p)); }
+/** Keeps the tags; says whether any of them differ from what was held. */
+function put(tags: Record<string, MediaTags>, paths: string[]): boolean {
+  let differs = false;
+  for (const p of paths) {
+    const t = tags[p], k = key(p), had = state.tags.get(k);
+    if (t ? !had || JSON.stringify(had) !== JSON.stringify(t) : !!had) differs = true;
+    if (t) state.tags.set(k, t); else state.tags.delete(k);
+  }
+  return differs;
 }
 
 export async function loadLabels() { state.labels = await api.tags.labels(); changed(); }
@@ -37,14 +44,14 @@ export async function loadFor(files: Ref[]) {
   if (!list.length) return;
   for (const f of list) state.refs.set(key(f.path), ref(f));
   const r = await api.tags.forFiles(list);
-  put(r.tags, list.map(f => f.path));
-  changed();
+  // 1.2.4 (PIX-10): only a real difference redraws the app. Telling everyone each time made the watch page load the
+  // same labels over and over (a list that is rebuilt on a change, and loads its labels when it is rebuilt).
+  if (put(r.tags, list.map(f => f.path))) changed();
 }
 /** Tags that came with a query result (watched folders): no extra round trip. */
 export function known(tags: Record<string, MediaTags>, files: Ref[]) {
   for (const f of files) state.refs.set(key(f.path), ref(f));
-  put(tags, files.map(f => f.path));
-  changed();
+  if (put(tags, files.map(f => f.path))) changed();
 }
 
 export async function setStars(files: Ref[], stars: number) { apply(await api.tags.setStars(files, stars), files.map(f => f.path)); }

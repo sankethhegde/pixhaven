@@ -43,6 +43,11 @@ export async function quickFingerprint(file: string, size: number): Promise<stri
 
 const exists = async (p: string) => { try { return (await fs.promises.stat(p)).isFile(); } catch { return false; } };
 
+/** 1.2.4 (PIX-13): ExifTool's messages for a file that is itself damaged. Anything else (in use, no access, drive gone) can pass. */
+export const isDamagedFile = (error: string): boolean =>
+  /truncated .*atom|bad format \(\d+\) for|file format error|not a valid (?!tag)|corrupted|unexpected end of file/i.test(error)
+  && !/permission|access is denied|being used|no such file|renaming|opening/i.test(error);
+
 /** 1.0.7: a file on Attic (read over the network, never written into). */
 export const isRemote = (p: string) => p.startsWith('attic://');
 
@@ -78,6 +83,8 @@ export class TagStore {
     // another app (or on another computer) is noticed and merged; plus one line per folder already read.
     if (!cols.includes('synced')) this.db.exec('ALTER TABLE media ADD COLUMN synced TEXT');
     this.db.exec(`CREATE TABLE IF NOT EXISTS dir_reads (dir TEXT PRIMARY KEY ${CI}, sig TEXT NOT NULL) WITHOUT ROWID`);
+    // 1.2.4 (PIX-13): damaged files labels could not be written into, with the size and date they had then.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS unwritable (path TEXT PRIMARY KEY ${CI}, size INTEGER NOT NULL, mtime INTEGER NOT NULL, reason TEXT NOT NULL) WITHOUT ROWID`);
     // v2.10 hidden items: folders and files hidden by path (they follow moves made in the app), labels hidden by a flag
     // (their files are hidden too), and the password (salted scrypt hash) in a small key/value table.
     this.db.exec(`CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY ${CI}, folder INTEGER NOT NULL) WITHOUT ROWID;
@@ -415,6 +422,19 @@ export class TagStore {
       const s = JSON.parse(r.synced) as { s: number; l: string[] };
       return key(s.s, s.l) !== key(r.stars, JSON.parse(r.names) as string[]);
     }).map(r => r.path).concat([...this.pendingClean.keys()]);
+  }
+
+  /** 1.2.4 (PIX-13): a damaged file: not written again until the file itself changes (its labels stay in the library). */
+  setUnwritable(f: FileRef, reason: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO unwritable (path, size, mtime, reason) VALUES (?, ?, ?, ?)').run(f.path, f.size, Math.floor(f.mtime), reason);
+  }
+  /** Why this file cannot be written, or null when it can (or it changed since, so it is tried again). */
+  unwritable(f: FileRef): string | null {
+    const r = this.db.prepare('SELECT size, mtime, reason FROM unwritable WHERE path = ?').get(f.path) as { size: number; mtime: number; reason: string } | undefined;
+    if (!r) return null;
+    if (r.size === f.size && r.mtime === Math.floor(f.mtime)) return r.reason;
+    this.db.prepare('DELETE FROM unwritable WHERE path = ?').run(f.path);
+    return null;
   }
 
   /** A folder's listing fingerprint when its files were last read: unchanged = nothing new to read. */

@@ -1,7 +1,7 @@
 {
   "name": "pixhaven",
   "productName": "PixHaven",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Offline AI image upscaler",
   "author": "Sanketha R Hegade",
   "license": "UNLICENSED",
@@ -40,7 +40,8 @@
     "release": "npm run typecheck && electron-vite build && electron-builder --win --publish always",
     "e2e:mini": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-mini.mjs e2e-output/mini",
     "e2e:122": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-122.mjs e2e-output/122",
-    "e2e:123": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-123.mjs e2e-output/123"
+    "e2e:123": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-123.mjs e2e-output/123",
+    "e2e:124": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-124.mjs e2e-output/124"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.1",

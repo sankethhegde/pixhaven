@@ -31,6 +31,7 @@ const DEFAULTS: Settings = {
   look: 'lumen',
   miniPlayer: true,
   pipOnMinimize: false,
+  homeLayout: {},
   portfolio: { dir: null, folders: {} },
   version: SETTINGS_VERSION,
 };

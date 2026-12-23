@@ -4,20 +4,32 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LabelInfo, MediaEntry, SlideFilter } from '@shared/types';
 import { api } from '../api';
+import { useLite } from '../lite';
 import { Icon } from './ui';
 
 const KEY = 'home.slides';
 const EVERY = 6000;
 const load = (): SlideFilter => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as SlideFilter; } catch { return {}; } };
-const img = (p: string) => `clearup://img/${encodeURIComponent(p)}`;
+/** 1.2.4 (PIX-12): a screen-sized copy, not the full-size original (the original only if the copy cannot be made). */
+const urls = new Map<string, Promise<string>>();
+const slideUrl = (e: MediaEntry): Promise<string> => {
+  const k = `${e.path}|${e.mtime}`;
+  if (urls.size > 600) urls.clear();
+  if (!urls.has(k)) urls.set(k, api.slide(e.path).catch(() => `clearup://img/${encodeURIComponent(e.path)}`));
+  return urls.get(k)!;
+};
 
 export function Slideshow({ onOpenFolder, className = '', rounded = 'rounded-2xl' }: { onOpenFolder: (path: string) => void; className?: string; rounded?: string }) {
   const [filter, setFilter] = useState<SlideFilter>(load);
   const [list, setList] = useState<MediaEntry[] | null>(null);
   const [at, setAt] = useState(0);
-  const [paused, setPaused] = useState(false);
+  // 1.2.4 (PIX-11): in Saver mode the photo stays still until you press play (or go to the next one yourself).
+  const { on: saver } = useLite();
+  const [choice, setChoice] = useState<{ saver: boolean; paused: boolean } | null>(null);
+  const paused = choice?.saver === saver ? choice.paused : saver;
+  const setPaused = (p: boolean) => setChoice({ saver, paused: p });
   const [menu, setMenu] = useState(false);
-  const [layers, setLayers] = useState<{ key: number; path: string }[]>([]);
+  const [layers, setLayers] = useState<{ key: number; path: string; url: string }[]>([]);
   const n = useRef(0);
   // The menu's labels, read fresh each time it opens (with how many items each has).
   const [labels, setLabels] = useState<LabelInfo[]>([]);
@@ -39,19 +51,25 @@ export function Slideshow({ onOpenFolder, className = '', rounded = 'rounded-2xl
     const tick = () => {
       if (document.hidden) { t = window.setTimeout(tick, 1000); return; }
       const next = (at + 1) % list.length;
-      const pre = new Image();
-      pre.onload = pre.onerror = () => setAt(next);
-      pre.src = img(list[next].path);
+      void slideUrl(list[next]).then(u => {
+        if (!live) return;
+        const pre = new Image();
+        pre.onload = pre.onerror = () => { if (live) setAt(next); };
+        pre.src = u;
+      });
     };
+    let live = true;
     t = window.setTimeout(tick, EVERY);
-    return () => clearTimeout(t);
+    return () => { live = false; clearTimeout(t); };
   }, [list, at, paused]);
 
   // Two layers cross-fade: the new one on top fades in, the old one leaves after.
   const cur = list?.[at];
   useEffect(() => {
     if (!cur) { setLayers([]); return; }
-    setLayers(l => [...l.slice(-1), { key: ++n.current, path: cur.path }]);
+    let live = true;
+    void slideUrl(cur).then(url => { if (live) setLayers(l => [...l.slice(-1), { key: ++n.current, path: cur.path, url }]); });
+    return () => { live = false; };
   }, [cur]);
 
   const go = (d: number) => list?.length && setAt(a => (a + d + list.length) % list.length);
@@ -60,11 +78,11 @@ export function Slideshow({ onOpenFolder, className = '', rounded = 'rounded-2xl
   const pickFolder = async () => { setMenu(false); const f = await api.openFolder('Show photos from this folder'); if (f) setFilter({ folder: f }); };
 
   return (
-    <section className={`relative overflow-hidden bg-black text-white min-h-[220px] ${rounded} ${className}`} data-testid="home-slideshow" aria-roledescription="slideshow" aria-label="Slideshow">
+    <section className={`relative overflow-hidden bg-black text-white min-h-[220px] ${rounded} ${className}`} data-testid="home-slideshow" data-still={paused || undefined} aria-roledescription="slideshow" aria-label="Slideshow">
       {layers.map((l, i) => (
         <button key={l.key} className="absolute inset-0 w-full h-full ph-slide" data-slide={l.path.split(/[\\/]/).pop()} data-current={i === layers.length - 1 || undefined}
           onClick={() => onOpenFolder(l.path)} title="Open its folder in the Library" tabIndex={i === layers.length - 1 ? 0 : -1}>
-          <img src={img(l.path)} alt="" draggable={false} className="w-full h-full object-cover ph-kenburns" style={{ animationDuration: `${EVERY + 1500}ms` }} />
+          <img src={l.url} alt="" draggable={false} className={`w-full h-full object-cover ${paused && saver ? '' : 'ph-kenburns'}`} style={{ animationDuration: `${EVERY + 1500}ms`, animationPlayState: paused ? 'paused' : 'running' }} />
         </button>
       ))}
       {list && !list.length && (
@@ -80,7 +98,7 @@ export function Slideshow({ onOpenFolder, className = '', rounded = 'rounded-2xl
         </div>
         <div className="flex items-center gap-1 pointer-events-auto">
           <button className="h-8 w-8 rounded-full bg-black/45 hover:bg-black/70 flex items-center justify-center" onClick={() => go(-1)} aria-label="Previous photo"><Icon name="back" size={15} /></button>
-          <button className="h-8 w-8 rounded-full bg-black/45 hover:bg-black/70 flex items-center justify-center" onClick={() => setPaused(p => !p)} aria-label={paused ? 'Play slideshow' : 'Pause slideshow'}>
+          <button className="h-8 w-8 rounded-full bg-black/45 hover:bg-black/70 flex items-center justify-center" onClick={() => setPaused(!paused)} aria-label={paused ? 'Play slideshow' : 'Pause slideshow'}>
             <Icon name={paused ? 'play' : 'pause'} size={14} />
           </button>
           <button className="h-8 w-8 rounded-full bg-black/45 hover:bg-black/70 flex items-center justify-center" onClick={() => go(1)} aria-label="Next photo"><Icon name="forward" size={15} /></button>

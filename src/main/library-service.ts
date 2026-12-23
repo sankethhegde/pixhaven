@@ -74,6 +74,12 @@ export async function preview(p: string, known?: { size: number; mtime: number }
   return getCache().preview({ path: p, size: s.size, mtime: s.mtime });
 }
 
+/** 1.2.4 (PIX-12): a screen-sized copy for the Home slideshow. */
+export async function screenCopy(p: string): Promise<string> {
+  const st = await fs.promises.stat(p);
+  return getCache().screen({ path: p, size: st.size, mtime: st.mtimeMs });
+}
+
 /** Serves clearup://thumb/<ab>/<key>.jpg and clearup://preview/<key>.jpg from the cache folder. */
 export function cacheFile(host: 'thumb' | 'preview', rel: string): string | null {
   if (!/^([0-9a-f]{2}\/)?[0-9a-f]{40}\.jpg$/.test(rel)) return null;

@@ -87,6 +87,7 @@ export interface Settings {
   look: AppLook;              // 1.2.1: Lumen, Darkroom or Studio; 1.2.2: Glass, Spatial, Skeuomorphic, Liquid glass, Maximal
   miniPlayer: boolean;        // 1.2.1: a video keeps playing in a small player when you go to another tab
   pipOnMinimize: boolean;     // 1.2.1: minimising PixHaven moves the playing video into a small window on the desktop
+  homeLayout: Partial<Record<HomeLayoutKind, DashItem[]>>;   // 1.2.4 (PIX-18): Home's cards where you put them; missing = the look's own layout
   portfolio: PortfolioSettings; // 1.2.2 (PIX-5): People Portfolio's backup folder and where its photo folders are here
   version: number;           // settings format (migrations in settings.ts)
 }
@@ -615,6 +616,12 @@ export const LITE_FEATURES: { id: LiteFeature; label: string; note: string }[] =
 ];
 /** Is this feature switched off by Light mode? */
 export const liteOff = (s: Pick<Settings, 'lite'> | null | undefined, f: LiteFeature): boolean => !!s?.lite?.on && !s.lite.keep.includes(f);
+
+// ---------------- 1.2.4 (PIX-18): Home's cards, moved and resized ----------------
+/** Lumen's cards (also used by the looks built on it), Darkroom and Studio each keep their own arrangement. */
+export type HomeLayoutKind = 'lumen' | 'darkroom' | 'studio';
+/** One card on a grid of 12 columns; y and h count rows (see DASH_ROW in dash-layout.ts). */
+export interface DashItem { id: string; x: number; y: number; w: number; h: number }
 
 // ---------------- 1.2.0: app background and the Home dashboard ----------------
 /** A picture shown behind the whole app, blurred and darkened so text stays readable. */

@@ -223,6 +223,7 @@ const api = {
   restoreWindow: () => invoke('app:restore'),
   pipAgain: () => invoke('app:pipAgain'),
   slides: (f: unknown) => invoke('home:slides', f),
+  slide: (p: string) => invoke('home:slide', p),
   portfolio: {
     status: () => invoke('portfolio:status'),
     setDir: (dir: string | null) => invoke('portfolio:setDir', dir),

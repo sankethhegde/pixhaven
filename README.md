@@ -321,6 +321,19 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   the video. Only what is shown changes. It needs the picture readable from WebGL, so `clearup://media|stream`
   answers carry `Access-Control-Allow-Origin` (scheme `corsEnabled`) and the player's `<video>` is `crossOrigin`.
   `components/ClearView.tsx`.
+- **Heat and battery (1.2.4, PIX-10):** since 1.2.2 the watch page loaded the labels of every video over and over (the
+  tags store told everyone "changed" after each load, which rebuilt the list, which loaded again). `tags.ts` now only
+  tells when something differs. 480p paused went from 124% of a core to about 0. `npm run e2e:124` fails if a paused
+  video costs more than 10% of a core.
+- **Saver mode (1.2.4, PIX-11)** also keeps the Home slideshow still (play and next still work) and Clear view off until its
+  button or C is pressed.
+- **Slideshow copies (1.2.4, PIX-12):** the slideshow shows copies of up to 1920 px (`ThumbCache.screen`, kept with the
+  previews) instead of the originals: about 550 MB instead of 960 with 24-megapixel photos.
+- **Damaged files (1.2.4, PIX-13):** when ExifTool says a file itself is damaged, its labels stay in PixHaven and it is not
+  tried again until its size or date changes (table `unwritable` in library.db). Other failures are tried again as before.
+- **Customise Home (1.2.4, PIX-18):** Home → Customise: drag a card to move it, its corner to resize it (or Tab, arrows,
+  Shift + arrows). Reset layout goes back. Lumen (with the looks built on it), Darkroom and Studio each keep their own
+  arrangement (settings `homeLayout`). `shared/dash-layout.ts` (12 columns, no overlaps), `components/DashGrid.tsx`.
 - **Build fix (1.1.5):** the FFmpeg builds moved to FFmpeg-Builds/FFmpeg-Builds and went to 9.1 (the pinned 9.0 build
   and the "n9.0-latest" name were gone, so the first 1.1.4 did not build). Pinned to the 3 Dec 2026 9.1 build; if it goes, the
   newest release build is looked up. Their libkvazaar (HEVC) crashes in its AVX2 code, so it always runs with
