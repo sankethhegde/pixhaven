@@ -103,3 +103,26 @@ test('seek-bar preview frames', async () => {
 });
 
 test.after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* busy */ } });
+
+test('1.2.5 (PIX-17): .ts videos with ADTS sound are repackaged, from the start and after a seek', { timeout: 120000 }, async () => {
+  const ts = path.join(tmp, 'adts.ts');
+  const r = spawnSync(exe('ffmpeg'), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=12', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12',
+    '-c:v', 'libopenh264', '-b:v', '800k', '-g', '50', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2', ts], { timeout: 60000 });
+  assert.equal(r.status, 0, String(r.stderr));
+  const probe = await P.probeMedia(ts);
+  assert.equal(probe.audio[0].codec, 'aac');
+  assert.equal(P.planPlayback(probe, CAPS, 0, 'ts').mode, 'remux');
+  for (const want of [0, 7]) {
+    const at = await P.keyframeAtOrBefore(ts, probe, want);
+    const out = path.join(tmp, `adts-${want}.mp4`);
+    const args = P.streamArgs(ts, probe, 'remux', at, 0, 'none');
+    assert.ok(args.join(' ').includes('-c:v copy -c:a copy'), 'nothing is converted');
+    args[args.length - 1] = out;
+    const s = spawnSync(exe('ffmpeg'), ['-y', ...args], { timeout: 60000 });
+    assert.equal(s.status, 0, String(s.stderr));
+    const info = JSON.parse(spawnSync(exe('ffprobe'), ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', out]).stdout.toString());
+    assert.deepEqual(info.streams.map(x => x.codec_name).sort(), ['aac', 'h264']);
+    assert.ok(Math.abs(Number(info.format.duration) - (12 - at)) < 0.6, `${info.format.duration} s from ${at}`);
+    assert.equal(spawnSync(exe('ffmpeg'), ['-v', 'error', '-xerror', '-i', out, '-f', 'null', '-']).stderr.toString(), '', 'picture and sound decode without errors');
+  }
+});

@@ -15,7 +15,6 @@ import { Attic } from './pages/Attic';
 import { AtticTransfers } from './components/attic';
 import { Wallpaper } from './pages/Wallpaper';
 import { VideoEditor } from './pages/VideoEditor';
-import { ImageGenerator } from './pages/ImageGenerator';
 import { Icon, Notice } from './components/ui';
 import { BackgroundNote } from './components/BackgroundNote';
 import { GOTO_EVENT, setBattery, setLite } from './lite';
@@ -23,13 +22,13 @@ import { SETTINGS_EVENT } from './background';
 import type { LiteFeature } from '@shared/types';
 import { liteOff } from '@shared/types';
 
-type Page = 'home' | 'library' | 'photos' | 'videos' | 'attic' | 'wallpaper' | 'editor' | 'generator' | 'upscale' | 'sort' | 'tidy' | 'settings';
+type Page = 'home' | 'library' | 'photos' | 'videos' | 'attic' | 'wallpaper' | 'editor' | 'upscale' | 'sort' | 'tidy' | 'settings';
 /** 1.1.2: tabs Light mode can switch off. */
 /** 1.2.0: the rail's groups (Home, Browse, Create, Organise, Settings), with a divider between them. */
-const GROUP: Record<Page, number> = { home: 0, library: 1, photos: 1, videos: 1, attic: 1, upscale: 2, generator: 2, editor: 2, wallpaper: 2, sort: 3, tidy: 3, settings: 4 };
+const GROUP: Record<Page, number> = { home: 0, library: 1, photos: 1, videos: 1, attic: 1, upscale: 2, editor: 2, wallpaper: 2, sort: 3, tidy: 3, settings: 4 };
 const GROUP_NAME: Record<number, string> = { 1: 'Browse', 2: 'Create', 3: 'Organise' };
 const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
-const PAGE_FEATURE: Partial<Record<Page, LiteFeature>> = { attic: 'attic', wallpaper: 'wallpaper', editor: 'editor', upscale: 'upscale', generator: 'generator', sort: 'sort', tidy: 'tidy' };
+const PAGE_FEATURE: Partial<Record<Page, LiteFeature>> = { attic: 'attic', wallpaper: 'wallpaper', editor: 'editor', upscale: 'upscale', sort: 'sort', tidy: 'tidy' };
 
 export default function App() {
   const [page, setPage] = useState<Page>('home');
@@ -54,9 +53,6 @@ export default function App() {
   const [wallVisited, setWallVisited] = useState(false);
   const [editorVisited, setEditorVisited] = useState(false);
   const [pendingConvert, setPendingConvert] = useState<string[] | null>(null);
-  const [genVisited, setGenVisited] = useState(false);
-  const [describeReq, setDescribeReq] = useState<{ path: string; n: number } | null>(null);
-  const [similarReq, setSimilarReq] = useState<{ path: string; n: number } | null>(null);
   const [navCount, setNavCount] = useState<Partial<Record<Page, string>>>({});
 
   useEffect(() => {
@@ -110,8 +106,6 @@ export default function App() {
     w.__clearupSort = f => { setPendingSort(f); setPage('sort'); };
     (w as { __clearupPage?: (p: Page) => void }).__clearupPage = p => setPage(p);
     (w as { __clearupConvert?: (p: string[]) => void }).__clearupConvert = p => { setPendingConvert(p); setPage('editor'); };
-    (w as { __clearupDescribe?: (p: string) => void }).__clearupDescribe = p => { setDescribeReq({ path: p, n: Date.now() }); setPage('generator'); };
-    (w as { __clearupSimilar?: (p: string) => void }).__clearupSimilar = p => { setSimilarReq({ path: p, n: Date.now() }); setPage('generator'); };
   }, []);
 
   if (fatal) return <div className="p-8"><Notice tone="danger">PixHaven could not start: {fatal}</Notice></div>;
@@ -126,7 +120,6 @@ export default function App() {
     { id: 'videos', label: 'Videos', icon: 'video' },
     { id: 'attic', label: 'Attic', icon: 'attic' },
     { id: 'upscale', label: 'Upscale', icon: 'sparkle' },
-    { id: 'generator', label: 'Image Generator', icon: 'wand' },
     { id: 'editor', label: 'Video editor', icon: 'film' },
     { id: 'wallpaper', label: 'Wallpapers', icon: 'monitor' },
     { id: 'sort', label: 'Sort by person', icon: 'people' },
@@ -141,10 +134,7 @@ export default function App() {
   if (page === 'wallpaper' && !wallVisited) setWallVisited(true);
   if (page === 'editor' && !editorVisited) setEditorVisited(true);
   const convertFiles = (paths: string[]) => { setPendingConvert(paths); setPage('editor'); };
-  if (page === 'generator' && !genVisited) setGenVisited(true);
   const sortFolder = (f: string) => { setPendingSort(f); setPage('sort'); };
-  const describePicture = (p: string) => { setDescribeReq({ path: p, n: Date.now() }); setPage('generator'); };
-  const similarPicture = (p: string) => { setSimilarReq({ path: p, n: Date.now() }); setPage('generator'); };
   const bg = settings.background?.path ? settings.background : null;
   const look = settings.look ?? 'lumen';
   const rail = look !== 'darkroom' && look !== 'studio';   // 1.2.2: the five newer looks use Lumen's rail and Home
@@ -235,7 +225,7 @@ export default function App() {
       </nav>
       )}
       <main className="flex-1 min-w-0 flex flex-col">
-        {onBattery && (page === 'upscale' || page === 'sort' || page === 'tidy' || page === 'generator') && (
+        {onBattery && (page === 'upscale' || page === 'sort' || page === 'tidy') && (
           <div className="flex items-center gap-2 px-5 h-9 text-sm bg-warn-soft text-warn border-b border-line shrink-0" role="status">
             <Icon name="battery" size={16} />On battery power: long jobs run slower and drain the battery. Plug in for best speed.
           </div>
@@ -251,12 +241,7 @@ export default function App() {
             <div className={page === 'library' ? 'h-full' : 'hidden'}>
               <LibraryTabs settings={settings} onSettings={setSettings} active={page === 'library'} initialDir={pendingLib} onConsumedInitial={() => setPendingLib(null)}
                 initialPlay={pendingPlay} onPlayed={() => setPendingPlay(null)}
-                onUpscale={upscaleFiles} onSort={sortFolder} onDescribe={describePicture} onSimilar={similarPicture} onConvert={convertFiles} />
-            </div>
-          )}
-          {genVisited && (
-            <div className={page === 'generator' ? 'h-full' : 'hidden'}>
-              <ImageGenerator settings={settings} onSettings={setSettings} active={page === 'generator'} onUpscale={upscaleFiles} describeRequest={describeReq} similarRequest={similarReq} />
+                onUpscale={upscaleFiles} onSort={sortFolder} onConvert={convertFiles} />
             </div>
           )}
           {editorVisited && (
@@ -266,7 +251,7 @@ export default function App() {
           )}
           {wallVisited && (
             <div className={page === 'wallpaper' ? 'h-full' : 'hidden'}>
-              <Wallpaper active={page === 'wallpaper'} onUpscale={upscaleFiles} onSort={sortFolder} onDescribe={describePicture} onSimilar={similarPicture} />
+              <Wallpaper active={page === 'wallpaper'} onUpscale={upscaleFiles} onSort={sortFolder} />
             </div>
           )}
           {atticVisited && (
@@ -281,7 +266,7 @@ export default function App() {
           )}
           {photosVisited && (
             <div className={page === 'photos' ? 'h-full' : 'hidden'}>
-              <Photos active={page === 'photos'} onUpscale={upscaleFiles} onSort={sortFolder} onDescribe={describePicture} onSimilar={similarPicture} />
+              <Photos active={page === 'photos'} onUpscale={upscaleFiles} onSort={sortFolder} />
             </div>
           )}
           {/* Kept mounted so running jobs and results survive visiting other pages. */}

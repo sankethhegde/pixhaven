@@ -259,8 +259,8 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   items and the GPU sit at its foot as small items (details in their tooltips). Empty stars under grid tiles show only
   under the mouse or on a selected tile.
 - **Home dashboard (1.2.0):** time in PixHaven (today as a ring, the last 7 days, this week, all time), the library
-  (photos, videos, people, storage, watched / not watched), what was done (upscaled, generated, videos made, sorted by
-  person, tidied up, wallpapers; counted from 1.2.0 on), Recently played and the most used labels (hidden labels left
+  (photos, videos, people, storage, watched / not watched), what was done (upscaled, videos made, sorted by
+  person, tidied up, duplicates removed, wallpapers; counted from 1.2.0 on), Recently played and the most used labels (hidden labels left
   out). Time counts only while the window is in front and the computer in use (2 minutes without input = away);
   everything is kept in `<userData>/stats.json` (`main/stats.ts`, IPC `stats:dashboard`).
 - **App background (1.2.0):** any JPG / PNG / WEBP / GIF / BMP as a picture behind the whole app, blurred and darkened
@@ -321,6 +321,25 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   the video. Only what is shown changes. It needs the picture readable from WebGL, so `clearup://media|stream`
   answers carry `Access-Control-Allow-Origin` (scheme `corsEnabled`) and the player's `<video>` is `crossOrigin`.
   `components/ClearView.tsx`.
+- **People lists without freezes (1.2.5, PIX-14, PIX-15):** the Photos people list and "People in this video" read faces.db on
+  the main thread. Counting now runs in `faces/known-worker.ts`; the last answer is kept in `facedata/known.json`, shown
+  at once and followed by `photos:known` when the new count differs. Hidden folders are taken out of both.
+- **Up next (1.2.5, PIX-16)** draws only the rows in view plus 6 on each side (`useRowsInView` in WatchPage), and asks for
+  thumbnails of those only.
+- **.ts videos (1.2.5, PIX-17):** their AAC sound carries ADTS headers, which MP4 can't hold: `streamArgs` adds
+  `-bsf:a aac_adtstoasc`. Nothing is converted. Also fixed: a jump under way when switching videos was carried over to
+  the next one (it stayed black), and quick jumps one after the other left a streamed video paused.
+- **Image Generator removed (1.2.5, PIX-19)**, with Make similar and Describe a picture. `retired.ts` deletes only their
+  models (`models/generator`, `models/describe`, about 3 GB) and `generator-history.json`; pictures made with it stay.
+- **Learn from sorted folders (1.2.5, PIX-20):** Sort by person → "Already have a folder per person?": each subfolder is one
+  person, named after it. The faces are read and the person known from then on; a photo with someone else who has a
+  folder is linked to them too. No photo is moved or changed. `sorter/learn.ts`, `sort:learnPreview`, `sort:learn`.
+- **Duplicate videos (1.2.5, PIX-21):** Stop no longer keeps half-read videos (and those kept before are read again, column
+  `whole`); comparing runs in `dupes/match-worker.ts`; the time left is shown; Compare plays two copies side by side,
+  lined up; "Not a duplicate" is remembered (table `not_dupes`, "Forget that" undoes it); best quality is suggested,
+  then the starred copy; most space first; a list of every move is confirmed before anything happens. Reading only key
+  pictures was tried and left out: half the time, but 17–19 of 24 test copies found instead of 24. Decoding on the
+  graphics chip was slower.
 - **Heat and battery (1.2.4, PIX-10):** since 1.2.2 the watch page loaded the labels of every video over and over (the
   tags store told everyone "changed" after each load, which rebuilt the list, which loaded again). `tags.ts` now only
   tells when something differs. 480p paused went from 124% of a core to about 0. `npm run e2e:124` fails if a paused
@@ -464,46 +483,6 @@ phase0/              proof of concept + PHASE0-RESULTS.md
 - **Batch upscale recommendation (0.7.6):** the batch list has a checkbox per image. Images already HD (shorter side
   720 px or more, i.e. 720p) start unticked with "Already HD · skip recommended" and a note saying why; "Include them
   anyway" / "Leave them out", Select all / none — the user decides.
-- **Image Generator (0.8.0):** text → image, offline and free. Model: LCM Dreamshaper v7 (Stable Diffusion 1.5,
-  ONNX/Olive fp16 for DirectML) from `huggingface.co/softwareweaver/LCM_Dreamshaper_v7_Olive_Onnx`, pinned revision
-  `25bf953`; downloaded once on first use (2.7 GB: tokenizer, text encoder, UNet, VAE decoder, safety checker) into
-  `%APPDATA%\PixHaven\models\generator`, each file checked against its SHA-256, resumed with HTTP ranges after a drop.
-  Licence CreativeML OpenRAIL-M: its use rules are shown before the download and linked. Pipeline
-  (`src/main/generator/pipeline.ts`): CLIP BPE tokenizer (75 tokens), LCM scheduler (4 steps 999/759/519/279, or 8),
-  guidance-scale embedding w = 7, VAE decode, then the model's safety checker on a proper 224-px resize (a
-  nearest-pixel resize gave false alarms); a flagged picture is made again with the next unused seed, up to 2 more
-  times (0.9.1), and only then shows as a blurred tile (never saved). `PIXHAVEN_GEN_FAKE_BLOCK` (tests) marks seeds as
-  blocked. Runs in a
-  worker thread through the job queue; the worker (~5 GB) ends after 5 idle minutes. About 5–6 s per 512×512 image on
-  Intel Arc integrated graphics; the very first image after installing takes about a minute (DirectML prepares
-  shaders, then caches them). 0.8.1: each style goes first in the prompt with its own words, plus a built-in avoid
-  list (bad anatomy, borders, frames, text, signatures, watermarks) applied as a second guidance pass at 1.5 (doubles
-  the UNet work; Fast is 4 steps with it, about as long as 8 steps without); plain bands along the edges (poster
-  margins in portrait/landscape) are found and trimmed, keeping the shape. Text encoder and safety checker run on the
-  CPU so the UNet has room in shared GPU memory (with all on the GPU the second 768-px picture made Windows suspend the
-  device); a lost device restarts the worker and retries the missing pictures once. Styles: shapes 512×512 / 512×768 / 768×512; seed (same description + style + seed = same picture). Images are saved
-  as JPG (quality 92, default), PNG or WEBP in `Pictures\PixHaven` (changeable) with the prompt and settings inside (XMP description, all three formats); history in
-  `generator-history.json`. Node 24 note: onnxruntime-node wraps fp16 data in a Float16Array its native side can't read,
-  so the Uint16Array view is put back (`cpuData`). `PIXHAVEN_GEN_MODEL` points tests at a model folder;
-  `PIXHAVEN_GEN_DL_TEST` downloads only the small files (resume/checksum test).
-- **Make similar / image to image (0.9.1):** "Make similar to a picture…" in the Image Generator, or "Make
-  similar" in the Library / Photos viewer. The picture is described (prompt + style, editable) and used as the start:
-  encoded by the VAE encoder (an extra 68 MB file from the same pinned revision, downloaded when first needed), noised
-  to a point of a longer LCM schedule and only the last part runs. "How different": Close 0.35, Similar 0.55, Loose
-  0.75 (strength). The shape follows the picture (cover crop to square / portrait / landscape). The file records
-  "from <name> (strength …)" in its XMP. A watchdog restarts the generator when it gives no sign of life for 3
-  minutes (laptop slept mid-picture) and retries the missing pictures once.
-- **Describe a picture (0.9.0):** any picture → a description in the Image Generator's prompt box, plus a style guess.
-  "Describe a picture…" in the Image Generator (or drop a picture on the description box), and "Get prompt" in the
-  Library / Photos viewer. Model: Florence-2 base (Microsoft, MIT) from `onnx-community/Florence-2-base-ft`, pinned
-  revision `e88a44e`, 8-bit ONNX (vision encoder, token embeddings, encoder, merged decoder; ~280 MB), downloaded once
-  through `model-download.ts` (shared with the Image Generator: checksums, resuming). Runs on the CPU in its own worker
-  (unloaded after 5 idle minutes): a short caption plus the first sentences of the paragraph caption, greedy decoding
-  with no repeated 3-grams, about 3 s per picture (5–6 s with loading). `describe/prompt.ts` turns them into a prompt:
-  "In this image we can see…"-type phrases removed, "She is wearing…" → "wearing…", repeats and rambling dropped,
-  ~55 words; the style is guessed from words like painting / cartoon / photo. RAW, HEIC and BMP go through the
-  library's preview. Undo restores the previous description. It describes what it sees: the exact prompt of a picture
-  made elsewhere can't be recovered. `PIXHAVEN_DESCRIBE_MODEL` points tests at a model folder.
 - **Batch upscale replaces the originals (0.7.7):** on by default ("Replace the originals" in the batch options, saved in
   settings as `replaceInBatch`). Each image is upscaled to a hidden temp file beside it, the original goes to the Recycle
   Bin, and the result takes its name and date (EXIF, colour profile, people and labels kept). Each keeps its own format;

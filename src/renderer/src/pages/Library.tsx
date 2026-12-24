@@ -31,8 +31,6 @@ interface Props {
   onPlayed: () => void;
   onUpscale: (paths: string[]) => void;
   onSort: (folder: string) => void;
-  onDescribe: (path: string) => void;
-  onSimilar: (path: string) => void;
   onConvert: (paths: string[]) => void;   // v2.11: to the Video editor
   // v1.0.4: Library tabs (pages/LibraryTabs.tsx). Every tab is one Library; Cut / Copy is shared, so Paste works in another tab.
   clip: Clip | null;
@@ -84,7 +82,7 @@ function shuffle<X>(list: X[]): X[] {
   return a;
 }
 
-export function Library({ settings, onSettings, active, initialDir, onConsumedInitial, initialPlay, onPlayed, onUpscale, onSort, onDescribe, onSimilar, onConvert, clip, onClip: setClip, startDir, onState, epoch = 0, onChanged, onShowTab }: Props) {
+export function Library({ settings, onSettings, active, initialDir, onConsumedInitial, initialPlay, onPlayed, onUpscale, onSort, onConvert, clip, onClip: setClip, startDir, onState, epoch = 0, onChanged, onShowTab }: Props) {
   const lib = settings.library;
   const { labels, playlists, version } = T.useTags();
   const [drives, setDrives] = useState<DriveInfo[]>([]);
@@ -841,7 +839,7 @@ ${originText(l)}`}
       </div>
       {viewer !== null && media[viewer]?.kind === 'image' && (
         <Viewer items={media} index={viewer} infos={infos.current} onIndex={setViewer} onClose={() => setViewer(null)}
-          onUpscale={p => { setViewer(null); onUpscale(p); }} onSort={f => { setViewer(null); onSort(f); }} onDescribe={p => { setViewer(null); onDescribe(p); }} onSimilar={p => { setViewer(null); onSimilar(p); }} />
+          onUpscale={p => { setViewer(null); onUpscale(p); }} onSort={f => { setViewer(null); onSort(f); }} />
       )}
       {manage && <ManageLabels onClose={() => setManage(false)} />}
       {help && <ShortcutsDialog onClose={() => setHelp(false)} />}

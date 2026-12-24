@@ -14,7 +14,7 @@ import { frameSize, frameStep, sureness } from './faces/video-faces';
 import { getSettings } from './settings';
 import { resourcesDir } from './engine';
 import { log } from './logger';
-import { getDb, knownFolders, personPhotos } from './sort-service';
+import { getDb, knownPeople, personPhotos } from './sort-service';
 import { personLabel } from './sorter/plan';
 import { fileUrl } from './upscale-job';
 import { inputArgs, probeVideo, tool } from './library/ffmpeg';
@@ -28,11 +28,7 @@ const states = new Map<string, VideoFaces>();
 /** Stricter than sorting photos: video frames blur, turn and are small. */
 const threshold = () => getSettings().sort.strictness + 0.06;
 /** What the people of the sorted folders look like now (a new sort or a merge makes old answers stale). */
-function peopleStamp(ids: number[]): string {
-  if (!ids.length) return 'none';
-  const r = getDb().prepare(`SELECT COUNT(*) AS n, COALESCE(MAX(f.id), 0) AS m FROM faces f JOIN people p ON p.id = f.person_id WHERE p.folder_id IN (${ids.map(() => '?').join(',')})`).get(...ids) as { n: number; m: number };
-  return `${ids.join(',')}|${r.n}|${r.m}|${threshold().toFixed(3)}`;
-}
+const peopleStamp = (k: { ids: number[]; stamp: string }) => (k.ids.length ? `${k.ids.join(',')}|${k.stamp}|${threshold().toFixed(3)}` : 'none');
 const keyOf = (p: string, size: number, mtime: number) => crypto.createHash('sha1').update(`${p}|${size}|${Math.floor(mtime)}`).digest('hex');
 const cacheFile = (k: string) => path.join(cacheDir(), `${k}.json`);
 
@@ -60,10 +56,11 @@ function update(v: VideoFaces) { states.set(v.path, v); remember(v); onUpdate(v)
 export async function get(p: string, size: number, mtime: number): Promise<VideoFaces> {
   const live = states.get(p);
   if (live && running?.path === p) return live;
-  const ids = (await knownFolders()).map(k => k.id).filter((x): x is number => typeof x === "number");
+  const known = await knownPeople();
+  const ids = known.ids;
   try {
-    const c = JSON.parse(fs.readFileSync(cacheFile(keyOf(p, size, mtime)), 'utf8'));
-    if (c.stamp === peopleStamp(ids)) return c.result as VideoFaces;
+    const c = JSON.parse(await fs.promises.readFile(cacheFile(keyOf(p, size, mtime)), 'utf8'));
+    if (c.stamp === peopleStamp(known)) return c.result as VideoFaces;
   } catch { /* not worked out yet */ }
   return { path: p, state: ids.length ? 'none' : 'no-people', done: 0, total: 0, folders: ids.length, people: [] };
 }
@@ -72,7 +69,8 @@ export async function get(p: string, size: number, mtime: number): Promise<Video
 export async function start(p: string, size: number, mtime: number): Promise<VideoFaces> {
   if (running?.path === p) return states.get(p)!;
   cancel();
-  const ids = (await knownFolders()).map(k => k.id).filter((x): x is number => typeof x === "number");
+  const known = await knownPeople();
+  const ids = known.ids;
   if (!ids.length) {
     const none: VideoFaces = { path: p, state: 'no-people', done: 0, total: 0, folders: 0, people: [] };
     update(none);
@@ -89,7 +87,7 @@ export async function start(p: string, size: number, mtime: number): Promise<Vid
     ffmpeg: tool('ffmpeg'), input: inputArgs(p), folderIds: ids, step, W, H, total, threshold: threshold(), minFace: s.sort.minFaceSize,
   };
   const t0 = Date.now();
-  const stamp = peopleStamp(ids);
+  const stamp = peopleStamp(known);
   update({ path: p, state: 'searching', done: 0, total, folders: ids.length, people: [] });
   const worker = new Worker(workerPath, { workerData: input });
   running = { path: p, worker };

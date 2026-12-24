@@ -141,10 +141,10 @@ function LumenHome(props: Props & Shared) {
     <Card title="What you've done" aside={d?.since ? `since ${new Date(d.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : undefined} testid="home-done">
       <div className="grid grid-cols-3 gap-2 mt-3">
         <Tile n={d?.counts.upscaled} label="Upscaled" />
-        <Tile n={d?.counts.generated} label="Generated" />
         <Tile n={d?.counts.converted} label="Videos made" title="Converted, edited or joined in the Video editor" />
         <Tile n={d?.counts.sorted} label="Sorted by person" title="Photos moved into a folder per person" />
-        <Tile n={d ? d.counts.tidied + d.counts.dupesRemoved : undefined} label="Tidied up" title="Photos and videos sorted by date or place, or set aside as duplicates or blurry" />
+        <Tile n={d?.counts.tidied} label="Tidied up" title="Photos and videos sorted by date or place, or set aside" />
+        <Tile n={d?.counts.dupesRemoved} label="Duplicates removed" title="Copies of photos and videos moved to the Recycle Bin" />
         <Tile n={d?.counts.wallpapers} label="Wallpapers" />
       </div>
     </Card>
@@ -253,7 +253,6 @@ const DONE: { key: (d: Dashboard) => number; label: string }[] = [
   { key: d => d.counts.sorted, label: 'Photos sorted by person' },
   { key: d => d.counts.tidied + d.counts.dupesRemoved, label: 'Tidied up or set aside' },
   { key: d => d.counts.converted, label: 'Videos converted or edited' },
-  { key: d => d.counts.generated, label: 'Images generated' },
   { key: d => d.counts.wallpapers, label: 'Wallpapers set' },
 ];
 

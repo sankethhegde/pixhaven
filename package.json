@@ -1,7 +1,7 @@
 {
   "name": "pixhaven",
   "productName": "PixHaven",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Offline AI image upscaler",
   "author": "Sanketha R Hegade",
   "license": "UNLICENSED",
@@ -32,15 +32,15 @@
     "e2e:tour": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-tour.mjs e2e-output/tour",
     "e2e:lite": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-lite.mjs e2e-output/lite",
     "e2e:home": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-home.mjs e2e-output/home",
-    "e2e:dupes": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-dupes.mjs e2e-output/dupes",
+    "e2e:dupes": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-dupes.mjs e2e-output/dupes --fresh",
     "e2e:videos": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-videos.mjs e2e-output/videos",
     "e2e:tabs": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-tabs.mjs e2e-output/tabs",
-    "e2e:generator": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-generator.mjs e2e-output/generator",
     "test:scale": "node tests/index-scale.mjs",
     "release": "npm run typecheck && electron-vite build && electron-builder --win --publish always",
     "e2e:mini": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-mini.mjs e2e-output/mini",
     "e2e:122": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-122.mjs e2e-output/122",
     "e2e:123": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-123.mjs e2e-output/123",
+    "e2e:125": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-125.mjs e2e-output/125 --fresh",
     "e2e:124": "electron-vite build && node scripts/run-e2e.mjs tests/e2e-124.mjs e2e-output/124"
   },
   "dependencies": {

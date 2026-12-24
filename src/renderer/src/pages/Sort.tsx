@@ -1,6 +1,6 @@
 // Sort photos by person: pick folder → scan → review people → dry run → apply → (undo).
 import { useEffect, useRef, useState } from 'react';
-import type { ApplyProgress, ApplyResult, FolderStatus, ReviewData, ScanEstimate, ScanProgress, Settings, SortPlan } from '@shared/types';
+import type { ApplyProgress, ApplyResult, FolderStatus, LearnPreview, LearnResult, ReviewData, ScanEstimate, ScanProgress, Settings, SortPlan } from '@shared/types';
 import { api, errorText, fmtBytes, fmtDuration, isIn } from '../api';
 import { Review } from '../components/Review';
 import { roughly } from '../components/Combine';
@@ -18,6 +18,7 @@ interface Props {
 
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
+const short = (names: string[]) => names.slice(0, 8).map(n => `“${n}”`).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '');
 const PHASE: Record<ScanProgress['phase'], string> = {
   listing: 'Looking for photos…', scanning: 'Finding faces', grouping: 'Grouping faces into people…',
   done: 'Done', cancelled: 'Cancelled', error: 'Error',
@@ -38,6 +39,9 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState<FolderStatus['reconciled']>(null);
   const [estimate, setEstimate] = useState<ScanEstimate | 'busy' | null>(null);
+  const [learn, setLearn] = useState<LearnPreview | 'busy' | null>(null);          // 1.2.5: person folders to learn from
+  const [learnOff, setLearnOff] = useState<Set<string>>(new Set());                // …the ones unticked
+  const [learned, setLearned] = useState<LearnResult | null>(null);
   const folderRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -46,6 +50,7 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
       api.onSortScanned(async r => {
         if (!folderRef.current) return;
         if (r.cancelled) { setStep('pick'); refreshStatus(folderRef.current); return; }
+        setLearned(r.learned ?? null);
         await loadReview(r.folderId);
       }),
       api.onApplyProgress(setApplyP),
@@ -63,7 +68,7 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
   }
 
   async function choose(f: string) {
-    setError(null); setReview(null); setPlan(null); setResult(null); setUndone(null); setFound(null); setEstimate(null);
+    setError(null); setReview(null); setPlan(null); setResult(null); setUndone(null); setFound(null); setEstimate(null); setLearn(null); setLearned(null);
     if ((await api.pathKind(f)) !== 'folder') { setError('Please choose a folder.'); return; }
     folderRef.current = f; setFolder(f); setStep('pick');
     const st = await refreshStatus(f);
@@ -73,9 +78,27 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
 
   async function startScan() {
     if (!folder) return;
-    setError(null); setProgress({ folder, phase: 'listing', done: 0, total: 0, faces: 0, people: 0 }); setPaused(false);
+    setError(null); setLearned(null); setProgress({ folder, phase: 'listing', done: 0, total: 0, faces: 0, people: 0 }); setPaused(false);
     setStep('scanning');
     try { await api.sort.scan(folder); } catch (e) { setError(errorText(e)); setStep('pick'); }
+  }
+
+  /** 1.2.5 (PIX-20): folders the user already sorted, one per person. Shows what was found before anything is read. */
+  async function findPersonFolders() {
+    const f = folder ?? await api.openFolder('Choose the folder that holds your person folders');
+    if (!f) return;
+    if (f !== folder) { folderRef.current = f; setFolder(f); setStatus(null); void refreshStatus(f).catch(() => {}); }
+    setError(null); setLearnOff(new Set()); setLearn('busy');
+    try { const r = await api.sort.learnPreview(f); if (folderRef.current === f) setLearn(r); }
+    catch (e) { setError(errorText(e)); setLearn(null); }
+  }
+  async function startLearn() {
+    if (!learn || learn === 'busy') return;
+    const dirs = learn.dirs.filter(d => !learnOff.has(d.dir)).map(d => d.dir);
+    folderRef.current = learn.root; setFolder(learn.root);
+    setError(null); setLearned(null); setProgress({ folder: learn.root, phase: 'listing', done: 0, total: 0, faces: 0, people: 0 }); setPaused(false);
+    setStep('scanning');
+    try { await api.sort.learn(learn.root, dirs); setLearn(null); } catch (e) { setError(errorText(e)); setStep('pick'); }
   }
 
   /** v2.8: how long the scan will take, measured on a few of this folder's photos before it starts. */
@@ -190,6 +213,44 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
             {last && !status?.interrupted && <Button className="h-10" variant="danger" onClick={() => undo(last.id)}>Undo last sort</Button>}
           </div>
         </div>
+        <div className="rounded-2xl border border-line bg-panel p-6 space-y-4" data-testid="learn-card">
+          <div className="flex items-center gap-3">
+            <div className="rounded-full p-3 bg-accent-soft text-accent"><Icon name="folder" size={24} /></div>
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold">Already have a folder per person?</div>
+              <div className="text-sm text-muted">PixHaven learns the people from your folders and their names. No photo is moved or changed.</div>
+            </div>
+            <Button disabled={learn === 'busy'} onClick={() => void findPersonFolders()} data-testid="learn-find"><Icon name="people" size={16} />Learn from sorted folders…</Button>
+          </div>
+          {learn === 'busy' && <div className="text-sm text-muted" role="status">Looking for person folders…</div>}
+          {learn && learn !== 'busy' && !learn.dirs.length && <Notice tone="info">No folders with photos were found in “{base(learn.root)}”. Choose the folder that holds one folder per person.</Notice>}
+          {learn && learn !== 'busy' && learn.dirs.length > 0 && (() => {
+            const on = learn.dirs.filter(d => !learnOff.has(d.dir));
+            return (
+              <div className="space-y-3" data-testid="learn-list">
+                <div className="flex items-center gap-2 text-sm">
+                  <span>{learn.dirs.length} folder{learn.dirs.length === 1 ? '' : 's'} in “{base(learn.root)}”. Untick any that is not one person.</span>
+                  <Button className="!h-7 ml-auto" variant="ghost" onClick={() => setLearnOff(new Set())}>All</Button>
+                  <Button className="!h-7" variant="ghost" onClick={() => setLearnOff(new Set(learn.dirs.map(d => d.dir)))}>None</Button>
+                </div>
+                <div className="max-h-64 overflow-y-auto rounded-xl border border-line p-1">
+                  {learn.dirs.map(d => (
+                    <label key={d.dir} className="flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-sm hover:bg-panel-2" data-learn-dir={d.name} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 36px' }}>
+                      <input type="checkbox" className="accent-[var(--color-accent)]" checked={!learnOff.has(d.dir)}
+                        onChange={e => { const n = new Set(learnOff); if (e.target.checked) n.delete(d.dir); else n.add(d.dir); setLearnOff(n); }} />
+                      <span className="truncate">{d.name}</span>
+                      <span className="ml-auto shrink-0 text-xs text-muted">{d.photos.toLocaleString()} photo{d.photos === 1 ? '' : 's'}{d.known ? ' · known, new photos are added' : ''}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex items-center gap-3">
+                  <Button variant="primary" className="h-10 shrink-0 whitespace-nowrap" disabled={!on.length || !!status?.interrupted} onClick={() => void startLearn()} data-testid="learn-start"><Icon name="check" size={16} />Learn {on.length === 1 ? '1 person' : `${on.length.toLocaleString()} people`}</Button>
+                  <span className="text-xs text-muted">A photo with someone else you have a folder for is linked to them too: it shows in their folder in PixHaven, and as a shortcut in Explorer.</span>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
         <p className="text-xs text-muted leading-relaxed">
           Photos and face data never leave this computer. Nothing is moved until you press Apply after the dry run, and every sort can be undone.
           Face-match strictness, minimum face size and the “No faces” folder are in Settings.
@@ -245,6 +306,16 @@ export function Sort({ settings, onSettings, initialFolder, onConsumedInitial, o
             {found.movedFrom && <div>This folder was sorted before as “{found.movedFrom}”, so its people are shown as they were.</div>}
             {found.folders.length > 0 && <div>Renamed person folders were recognised: {found.folders.map(f => `“${base(f.from)}” → “${base(f.to)}”`).join(', ')}.</div>}
             {found.photos > 0 && <div>{found.photos} photo{found.photos === 1 ? ' was' : 's were'} found at a new place.</div>}
+          </Notice>
+        )}
+        {learned && (
+          <Notice tone="info">
+            <div data-testid="learned">
+              <div>Learned {learned.people.length} {learned.people.length === 1 ? 'person' : 'people'} from {learned.people.length === 1 ? 'their folder' : 'their folders'}. No photo was moved.{learned.linked > 0 && ` ${learned.linked} photo${learned.linked === 1 ? ' is' : 's are'} linked to someone else too.`}</div>
+              {learned.others > 0 && <div>{learned.others} other {learned.others === 1 ? 'person' : 'people'} in the photos {learned.others === 1 ? 'has' : 'have'} no folder of their own (shown as “Person …”).</div>}
+              {learned.mixed.length > 0 && <div>Left out, as no one person stands out: {short(learned.mixed)}.</div>}
+              {learned.noFaces.length > 0 && <div>Left out, as no clear face was found: {short(learned.noFaces)}.</div>}
+            </div>
           </Notice>
         )}
         {!review.people.length && <Notice tone="info">No people were found in this folder. Try a lower minimum face size in Settings, or a looser face-match strictness.</Notice>}

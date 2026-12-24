@@ -51,7 +51,7 @@ export default async function run(win, app) {
     const rail = await js(`[...document.querySelectorAll('nav > button')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())`);
     const dividers = await js(`document.querySelectorAll('nav > div.h-px').length`);
     check('Rail: every tab, in Browse / Create / Organise order, with 4 dividers',
-      JSON.stringify(rail) === JSON.stringify(['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Image Generator', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings']) && dividers === 4,
+      JSON.stringify(rail) === JSON.stringify(['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings']) && dividers === 4,
       `${rail.join(', ')} · ${dividers} dividers`);
 
     // ---- library counts ----
@@ -81,10 +81,10 @@ export default async function run(win, app) {
 
     // ---- what you've done + time: counted in the main process ----
     const d = await js('window.clearup.dashboard()');
-    check('Dashboard: every count is there (0 to start) and time has 7 days', ['upscaled', 'generated', 'converted', 'sorted', 'tidied', 'dupesRemoved', 'wallpapers'].every(k => d.counts[k] === 0) && d.time.days.length === 7 && typeof d.since === 'number',
+    check('Dashboard: every count is there (0 to start) and time has 7 days', ['upscaled', 'converted', 'sorted', 'tidied', 'dupesRemoved', 'wallpapers'].every(k => d.counts[k] === 0) && d.time.days.length === 7 && typeof d.since === 'number',
       JSON.stringify(d.counts));
     const done = await tid('home-done');
-    check('Home: "What you\'ve done" shows the six counts', ['Upscaled', 'Generated', 'Videos made', 'Sorted by person', 'Tidied up', 'Wallpapers'].every(t => done.includes(t)), done.replace(/\n/g, ' '));
+    check('Home: "What you\'ve done" shows the six counts', ['Upscaled', 'Videos made', 'Sorted by person', 'Tidied up', 'Duplicates removed', 'Wallpapers'].every(t => done.includes(t)), done.replace(/\n/g, ' '));
     check('Home: Time in PixHaven shows today, this week and all time', /today/.test(await tid('home-time')) && /This week/.test(await tid('home-time')) && /All time/.test(await tid('home-time')));
     await shot('01-home');
 

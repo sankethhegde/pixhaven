@@ -174,7 +174,7 @@ export default async function run(win, app) {
 
     // ---- looks ----
     const labels = () => js(`[...document.querySelectorAll('nav > button')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())`);
-    const want = ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Image Generator', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings'];
+    const want = ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings'];
     await nav('Settings');
     const options = await js(`[...document.querySelectorAll('[data-testid=look-picker] [role=radio]')].map(b => b.dataset.lookOption + ':' + b.getAttribute('aria-checked'))`);
     // 1.2.2 (PIX-3): five more looks after these three.

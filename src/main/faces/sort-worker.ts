@@ -12,10 +12,11 @@ import { dot } from './cluster';
 import { combineFolders, estimateCombine, matchPeople, peopleOf } from '../sorter/combine';
 import { allPhotos, mergePerson, suggestMerge } from '../sorter/merge-person';
 import { applyPlan, undoSort } from '../sorter/apply';
+import { learnPeople } from '../sorter/learn';
 import { syncPhotoInfo, inspectRow } from '../tidy/inspect';
 
 export interface WorkerInput {
-  task: 'scan' | 'regroup' | 'apply' | 'finish' | 'undo' | 'inspect' | 'estimate' | 'match' | 'combine' | 'mergeSuggest' | 'merge';
+  task: 'scan' | 'regroup' | 'apply' | 'finish' | 'undo' | 'inspect' | 'estimate' | 'match' | 'combine' | 'mergeSuggest' | 'merge' | 'learn';
   sortId?: number;
   plan?: SortPlan;
   dbPath: string;
@@ -34,6 +35,7 @@ export interface WorkerInput {
   samples?: string[];            // estimate
   personId?: number;             // mergeSuggest, merge
   mergeMoves?: { imageId: number; to: number }[];   // merge: photo → person…
+  learnDirs?: string[];          // learn: the person folders the user made
   mergeAll?: number;             // …or every photo → this person
 }
 
@@ -146,8 +148,8 @@ async function main(): Promise<void> {
   }
   let faces = 0;
 
-  if (input.task === 'scan') {
-    const todo = syncImages(db, input.folderId, input.files, input.keepDirs);
+  if (input.task === 'scan' || input.task === 'learn') {
+    const todo = syncImages(db, input.folderId, input.files, input.keepDirs, input.learnDirs);
     const already = input.files.length - todo.length;
     const engine = await FaceEngine.create(path.join(input.modelsDir, 'face'), input.preferGpu);
     parentPort!.postMessage({ type: 'log', message: `face engine: ${engine.provider}, ${todo.length} to scan, ${already} already scanned` });
@@ -178,6 +180,13 @@ async function main(): Promise<void> {
   }
 
   post({ phase: 'grouping', done: input.files.length, total: input.files.length, faces });
+  if (input.task === 'learn') {
+    const learned = learnPeople(db, input.folderId, input.root, input.learnDirs ?? [], s.strictness);
+    post({ phase: 'done', done: input.files.length, total: input.files.length, faces, people: learned.people.length });
+    parentPort!.postMessage({ type: 'result', result: { learned } });
+    db.close();
+    return;
+  }
   const people = groupFolder(db, input.folderId, s.strictness);
 
   post({ phase: 'done', done: input.files.length, total: input.files.length, faces, people });

@@ -106,7 +106,9 @@ export function streamArgs(file: string, p: MediaProbe, mode: Exclude<PlayMode, 
     const vf = [p.video?.interlaced ? 'bwdif=deint=interlaced' : '', "scale=w=-2:h='min(ih,1080)'", 'format=nv12'].filter(Boolean).join(',');
     args.push('-vf', vf, ...encoderArgs(encoder, p.video?.fps ?? 25));
   }
-  if (a) args.push(...(mode === 'remux' && AUDIO_IN_MP4.includes(a.codec) ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']));
+  // 1.2.5 (PIX-17): the sound in .ts videos is AAC in ADTS form, which MP4 cannot hold as it is: FFmpeg stopped with
+  // "Malformed AAC bitstream" before the first picture. The filter only re-wraps it, and leaves other AAC alone.
+  if (a) args.push(...(mode === 'remux' && AUDIO_IN_MP4.includes(a.codec) ? ['-c:a', 'copy', ...(a.codec === 'aac' ? ['-bsf:a', 'aac_adtstoasc'] : [])] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']));
   args.push('-sn', '-dn', '-max_muxing_queue_size', '2048', '-f', 'mp4',
     '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '1000000', 'pipe:1');
   return args;

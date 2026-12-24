@@ -14,7 +14,7 @@ export const MIN_SHARPNESS = 20; // variance of Laplacian on the 112-px chip; be
 const WORK = 1280;               // doc: photos resized to ~1280 px before face detection
 
 /** Sync the image list with what is on disk. Returns ids still to scan. */
-export function syncImages(db: Db, fid: number, files: ListedFile[], keepDirs: string[]): number[] {
+export function syncImages(db: Db, fid: number, files: ListedFile[], keepDirs: string[], only?: string[]): number[] {
   return tx(db, () => {
     db.prepare('UPDATE images SET seen = 0 WHERE folder_id = ?').run(fid);
     const get = db.prepare('SELECT id, size, mtime, status FROM images WHERE folder_id = ? AND path = ?');
@@ -38,6 +38,8 @@ export function syncImages(db: Db, fid: number, files: ListedFile[], keepDirs: s
     const gone = db.prepare('SELECT id, path FROM images WHERE folder_id = ? AND seen = 0').all(fid) as { id: number; path: string }[];
     const del = db.prepare('DELETE FROM images WHERE id = ?');
     for (const g of gone) {
+      // 1.2.5: learning from person folders lists only those; the folder's other photos are not "gone".
+      if (only && !only.some(d => g.path.toLowerCase().startsWith(d.toLowerCase() + path.sep))) continue;
       const inKept = keepDirs.some(d => g.path.toLowerCase().startsWith(d.toLowerCase() + path.sep));
       if (!inKept || !fs.existsSync(g.path)) del.run(g.id);
     }

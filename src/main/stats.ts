@@ -64,7 +64,7 @@ export function summary(): { time: { today: number; week: number; all: number; d
   for (let i = 6; i >= 0; i--) { const t = new Date(); t.setDate(t.getDate() - i); const k = dayKey(t); days.push({ day: k, seconds: d.days[k] ?? 0 }); }
   const days14: { day: string; seconds: number }[] = [];
   for (let i = 13; i >= 0; i--) { const t = new Date(); t.setDate(t.getDate() - i); const k = dayKey(t); days14.push({ day: k, seconds: d.days[k] ?? 0 }); }
-  const keys: StatKey[] = ['upscaled', 'generated', 'converted', 'sorted', 'tidied', 'dupesRemoved', 'wallpapers'];
+  const keys: StatKey[] = ['upscaled', 'converted', 'sorted', 'tidied', 'dupesRemoved', 'wallpapers'];
   return {
     time: { today: days[6].seconds, week: days.reduce((a, x) => a + x.seconds, 0), all: Object.values(d.days).reduce((a, x) => a + x, 0), days, days14 },
     counts: Object.fromEntries(keys.map(k => [k, d.counts[k] ?? 0])) as Record<StatKey, number>,

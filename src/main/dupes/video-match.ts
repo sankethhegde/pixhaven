@@ -211,9 +211,11 @@ export function findPairs(fps: Fingerprint[]): Pair[] {
 
 // ---------- what to do ----------
 
-export interface VideoFacts { path: string; size: number; duration: number; width: number; height: number }
+export interface VideoFacts { path: string; size: number; duration: number; width: number; height: number; mtime?: number; stars?: number }
 /** Same video: keep null = you choose. `notes` says how a copy differs (mirrored, cropped, faster…). */
-export interface SameGroup { members: number[]; keep: number | null; exact: boolean; notes: Record<number, string[]> }
+export interface SameGroup { members: number[]; keep: number | null; why: KeepWhy; exact: boolean; notes: Record<number, string[]> }
+/** Why that copy is suggested; null: you choose. */
+export type KeepWhy = 'quality' | 'starred' | 'alike' | null
 export interface Longer { longer: number; shorter: number; at: number; how: string | null }
 export interface Combine { first: number; second: number; cut: number; overlapSec: number }
 export interface DupePlan { same: SameGroup[]; longer: Longer[]; combine: Combine[] }
@@ -222,13 +224,22 @@ const quality = (v: VideoFacts) => Math.min(v.width, v.height);
 const bitrate = (v: VideoFacts) => (v.duration > 0 ? v.size / v.duration : v.size);
 const speedText = (s: number) => `${(Math.round(s * 100) / 100).toString()}× speed`;
 
-/** Which copy is clearly the best (bigger picture, or the same picture at a clearly higher bitrate); null = too close. */
-export function bestOf(vs: VideoFacts[], members: number[]): number | null {
-  const sorted = [...members].sort((x, y) => quality(vs[y]) - quality(vs[x]) || bitrate(vs[y]) - bitrate(vs[x]));
-  const [p, q] = [vs[sorted[0]], vs[sorted[1]]];
-  if (!q) return sorted[0];
-  if (quality(p) > quality(q)) return sorted[0];
-  return bitrate(p) > bitrate(q) * 1.15 ? sorted[0] : null;   // same size of picture: only a clearly better copy wins
+/**
+ * 1.2.5 (PIX-21): which copy to keep. The best quality wins (a bigger picture, or the same picture at a clearly higher
+ * bitrate); between copies of the same quality a starred one; else they are alike: one on this computer, the higher
+ * bitrate, the older file. Only a suggestion: you confirm before anything is moved.
+ */
+export function bestOf(vs: VideoFacts[], members: number[]): { keep: number; why: Exclude<KeepWhy, null> } {
+  const top = Math.max(...members.map(m => quality(vs[m])));
+  const big = members.filter(m => quality(vs[m]) === top);
+  const rate = Math.max(...big.map(m => bitrate(vs[m])));
+  const good = big.filter(m => bitrate(vs[m]) * 1.15 >= rate);
+  if (good.length === 1) return { keep: good[0], why: 'quality' };
+  const starred = good.filter(m => (vs[m].stars ?? 0) > 0).sort((a, b) => vs[b].stars! - vs[a].stars!);
+  if (starred.length) return { keep: starred[0], why: 'starred' };
+  const away = (m: number) => Number(vs[m].path.startsWith('attic://'));
+  const [keep] = [...good].sort((a, b) => away(a) - away(b) || bitrate(vs[b]) - bitrate(vs[a]) || (vs[a].mtime ?? 0) - (vs[b].mtime ?? 0));
+  return { keep, why: good.length < members.length ? 'quality' : 'alike' };
 }
 
 /** How the copies of a pair differ, said of each of them. */
@@ -287,8 +298,11 @@ export function planDupes(vs: VideoFacts[], pairs: Pair[], exact: [number, numbe
   for (const members of groups.values()) {
     if (members.length < 2) { rep.set(members[0], members[0]); continue; }
     for (const m of members) if (odd.has(m)) { notes.set(m, (notes.get(m) ?? new Set()).add('Mirrored')); altered.add(m); }
-    const keep = members.some(m => altered.has(m)) ? null : bestOf(vs, members);
-    same.push({ members, keep, exact: members.every(m => exactSet.has(m)), notes: Object.fromEntries(members.filter(m => notes.has(m)).map(m => [m, [...notes.get(m)!]])) });
+    // A mirrored, cropped or faster copy is not suggested. When it has the bigger picture, you choose.
+    const plain = members.filter(m => !altered.has(m));
+    const best = plain.length && !members.some(m => altered.has(m) && quality(vs[m]) > Math.max(...plain.map(p => quality(vs[p])))) ? bestOf(vs, plain) : null;
+    const keep = best?.keep ?? null;
+    same.push({ members, keep, why: best ? (best.why === 'alike' && plain.length < members.length ? 'quality' : best.why) : null, exact: members.every(m => exactSet.has(m)), notes: Object.fromEntries(members.filter(m => notes.has(m)).map(m => [m, [...notes.get(m)!]])) });
     const r = keep ?? [...members].sort((x, y) => Number(altered.has(x)) - Number(altered.has(y)) || quality(vs[y]) - quality(vs[x]) || bitrate(vs[y]) - bitrate(vs[x]))[0];
     for (const m of members) rep.set(m, r);
   }

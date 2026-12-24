@@ -7,8 +7,10 @@ import { Worker } from 'node:worker_threads';
 import { app } from 'electron';
 import sharp from 'sharp';
 import workerPath from './faces/sort-worker?modulePath';
+import knownWorkerPath from './faces/known-worker?modulePath';
+import type { KnownRow } from './faces/known';
 import type {
-  ApplyProgress, ApplyResult, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, FolderStatus, KnownFolder, MediaEntry, MergePhoto, MergePlan, MergeResult,
+  ApplyProgress, ApplyResult, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, FolderStatus, KnownFolder, LearnPreview, LearnResult, MediaEntry, MergePhoto, MergePlan, MergeResult,
   PersonSummary, PhotoRef, ReviewData, ScanEstimate, ScanProgress, SortHistory, SortPlan,
 } from '@shared/types';
 import { openDb, folderId, nextPersonNum, tx, type Db } from './db';
@@ -16,6 +18,7 @@ import { getSettings } from './settings';
 import { resourcesDir } from './engine';
 import { isImageFile } from './image-io';
 import { buildPlan, personLabel } from './sorter/plan';
+import { markKnown, personFolders } from './sorter/learn';
 import { sortedFolders } from './sorter/people-manifest';
 import { reconcileFolder, relocateFolder, renamePeople } from './sorter/reconcile';
 import { syncGroupLinks } from './group-links';
@@ -77,6 +80,7 @@ let current: { worker: Worker; root: string } | null = null;
 
 export function runWorker(input: Omit<WorkerInput, 'dbPath' | 'modelsDir' | 'thumbsDir' | 'settings' | 'preferGpu'> & Partial<WorkerInput>, ev: Partial<SortEvents>, track = true): Promise<any> {
   const s = getSettings();
+  jobs++;
   const full: WorkerInput = {
     dbPath: dbPath(), modelsDir: path.join(resourcesDir(), 'models'), thumbsDir: path.join(dataDir(), String(input.folderId)),
     settings: s.sort, preferGpu: !s.cpuOnly, exiftool: exiftool(), ...input,
@@ -96,7 +100,7 @@ export function runWorker(input: Omit<WorkerInput, 'dbPath' | 'modelsDir' | 'thu
       else if (m.type === 'error') { log('error', 'sort-worker', m.message); reject(new Error(m.message.split('\n')[0])); }
     });
     worker.on('error', e => { log('error', 'sort-worker crashed', e); reject(e); });
-    worker.on('exit', code => { if (track && current?.worker === worker) current = null; if (result !== null || code === 0) resolve(result); else reject(new Error(`Worker stopped (${code})`)); });
+    worker.on('exit', code => { jobs++; if (track && current?.worker === worker) current = null; if (result !== null || code === 0) resolve(result); else reject(new Error(`Worker stopped (${code})`)); });
   });
 }
 
@@ -190,6 +194,38 @@ export async function scanFolder(root: string, ev: Pick<SortEvents, 'scan'>): Pr
     cancelled = !!r?.cancelled;
   }, () => { cancelled = true; cancelScan(); });
   return { queueId: job.id, done: job.done.then(() => ({ folderId: fid, cancelled })) };
+}
+
+/** 1.2.5 (PIX-20): the person folders in this folder, to choose from before learning. */
+export async function learnPreview(root: string): Promise<LearnPreview> {
+  const r = await personFolders(root);
+  return { root: r.root, dirs: markKnown(getDb(), folderId(getDb(), r.root, false), r.dirs) };
+}
+
+/** Reads the photos of these person folders and remembers who is who. Nothing is moved or changed. */
+export async function learnFolder(root: string, dirs: string[], ev: Pick<SortEvents, 'scan'>): Promise<{ queueId: string; done: Promise<{ folderId: number; cancelled?: boolean; learned?: LearnResult }> }> {
+  const inside = dirs.filter(d => path.dirname(d).toLowerCase() === root.toLowerCase());
+  if (!inside.length) throw new Error('Choose at least one person folder.');
+  await reconcile(root);
+  const fid = folderId(getDb(), root)!;
+  let cancelled = false;
+  let learned: LearnResult | undefined;
+  const job = queue.add('scan', `Sort by person: learn from ${path.basename(root) || root}`, async () => {
+    if (cancelled) return;
+    ev.scan({ folder: root, phase: 'listing', done: 0, total: 0, faces: 0, people: 0 });
+    const under = new Set(inside.map(d => d.toLowerCase()));
+    const first = (p: string) => path.join(root, path.relative(root, p).split(path.sep)[0]).toLowerCase();
+    const files = inside.length === 1 ? await listImages(inside[0], true, []) : (await listImages(root, true, [])).filter(f => under.has(first(f.path)));
+    log('info', `Learn from ${inside.length} person folder(s): ${files.length} images`);
+    const r = await runWorker({ task: 'learn', folderId: fid, root, files, keepDirs: [], learnDirs: inside }, ev);
+    cancelled = !!r?.cancelled;
+    learned = r?.learned;
+    if (learned) {
+      log('info', `Learned ${learned.people.length} people, ${learned.linked} photo(s) shown for somebody else too, ${learned.mixed.length} mixed folder(s) left out`);
+      await syncGroupLinks(root);
+    }
+  }, () => { cancelled = true; cancelScan(); });
+  return { queueId: job.id, done: job.done.then(() => ({ folderId: fid, cancelled, learned })) };
 }
 
 /** Re-group without re-scanning (after changing face-match strictness). */
@@ -352,7 +388,6 @@ export function undoSortJob(sortId: number, ev: Pick<SortEvents, 'apply'>): Prom
 
 // ---------- v2.5 Photos tab ----------
 
-/** Folders scanned or sorted before that are still there (the Photos tab's list), most recent first. */
 /** 1.0.9: is this folder there? Asked off the main thread, at most 2 s (a sleeping or unplugged external drive used
  * to hold the window for 1–2 s every time the Photos tab opened); answers are kept for 20 s. */
 const seenThere = new Map<string, { at: number; there: boolean }>();
@@ -364,18 +399,77 @@ async function thereSoon(p: string): Promise<boolean> {
   return there;
 }
 
-export async function knownFolders(): Promise<KnownFolder[]> {
-  const rows = getDb().prepare(`SELECT f.id, f.path, f.last_scan,
-      (SELECT COUNT(*) FROM people p WHERE p.folder_id = f.id AND (p.dir IS NOT NULL OR (SELECT COUNT(DISTINCT x.image_id) FROM faces x
-        WHERE x.person_id = p.id AND x.removed = 0) >= ?)) AS people,
-      (SELECT COUNT(*) FROM images i WHERE i.folder_id = f.id AND i.status = 'done') AS photos,
-      (SELECT MAX(created) FROM sorts s WHERE s.folder_id = f.id AND s.state = 'done') AS sorted,
-      (SELECT COUNT(*) FROM people p WHERE p.folder_id = f.id AND p.dir IS NOT NULL) AS dirs
-    FROM folders f ORDER BY COALESCE(sorted, f.last_scan, 0) DESC`).all(getSettings().sort.minPhotos) as { id: number; path: string; last_scan: number | null; people: number; photos: number; sorted: number | null; dirs: number }[];
-  const with_ = rows.filter(r => r.people > 0);
-  const there = await Promise.all(with_.map(r => thereSoon(r.path)));
-  return with_.filter((_, i) => there[i])
+// ---- 1.2.5 (PIX-14, PIX-15): the folders with people, counted in a worker and remembered ----
+// The counting reads a big part of the face database. Just after Windows starts that comes from the disk: 1 to 12
+// seconds during which the window froze. Now a worker counts, and the last answer (kept in facedata/known.json too)
+// is used straight away; when the new one differs, onKnown tells the page.
+interface Known { minPhotos: number; rows: KnownRow[]; there: string[]; stamp: string }
+let known: Known | null = null;
+let counting: Promise<Known> | null = null;
+let checked = false;              // counted since PixHaven started
+let jobs = 0;                     // sort jobs started and ended
+let onKnown: (k: KnownFolder[]) => void = () => {};
+export const setOnKnown = (fn: (k: KnownFolder[]) => void) => { onKnown = fn; };
+const knownFile = () => path.join(dataDir(), 'known.json');
+
+/** Changes whenever this app changed the face data. */
+const changeStamp = () => `${jobs}|${db ? (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n : 0}|${getSettings().sort.minPhotos}`;
+const toFolders = (k: Known): KnownFolder[] => {
+  const there = new Set(k.there);
+  return k.rows.filter(r => r.people > 0 && there.has(r.path))
     .map(r => ({ id: r.id, path: r.path, people: r.people, photos: r.photos, lastScan: r.last_scan, sorted: r.sorted, personFolders: r.dirs }));
+};
+
+function countNow(): Promise<Known> {
+  if (counting) return counting;
+  const run = (async () => {
+    if (!fs.existsSync(dbPath())) getDb();      // the first use makes an empty one
+    const stamp = changeStamp(), minPhotos = getSettings().sort.minPhotos;
+    const rows = await new Promise<KnownRow[]>((resolve, reject) => {
+      const w = new Worker(knownWorkerPath, { workerData: { dbPath: dbPath(), minPhotos } });
+      w.once('message', (r: KnownRow[]) => resolve(r));
+      w.once('error', reject);
+      w.once('exit', () => reject(new Error('The people list could not be read.')));   // after an answer: no effect
+    });
+    const withPeople = rows.filter(r => r.people > 0);
+    const there = await Promise.all(withPeople.map(r => thereSoon(r.path)));
+    const next: Known = { minPhotos, rows: withPeople, there: withPeople.filter((_, i) => there[i]).map(r => r.path), stamp };
+    const before = known && JSON.stringify(toFolders(known));
+    known = next; checked = true;
+    void fs.promises.writeFile(knownFile(), JSON.stringify(next)).catch(() => {});
+    if (before !== null && before !== JSON.stringify(toFolders(next))) onKnown(toFolders(next));
+    return next;
+  })().finally(() => { counting = null; });
+  counting = run;
+  return run;
+}
+
+/** The last known answer at once (checked in the background), or a new count when there is none or people changed. */
+async function currentKnown(): Promise<Known> {
+  if (!known) {
+    try {
+      const k = JSON.parse(await fs.promises.readFile(knownFile(), 'utf8')) as Known;
+      if (Array.isArray(k.rows) && Array.isArray(k.there)) known ??= { ...k, stamp: '' };
+    } catch { /* first time */ }
+  }
+  if (known && (!checked || known.stamp === changeStamp())) {
+    countNow().catch(e => log('warn', 'Counting the people failed', e));
+    return known;
+  }
+  let k = await countNow();
+  if (k.stamp !== changeStamp()) k = await countNow();     // changed while it was counting
+  return k;
+}
+
+/** Folders scanned or sorted before that are still there (the Photos tab's list), most recent first. */
+export async function knownFolders(): Promise<KnownFolder[]> { return toFolders(await currentKnown()); }
+
+/** The same folders, with a stamp of their people: it changes when a sort or a merge changes them. */
+export async function knownPeople(): Promise<{ ids: number[]; stamp: string }> {
+  const k = await currentKnown();
+  const ids = toFolders(k).map(f => f.id!);
+  const rows = k.rows.filter(r => ids.includes(r.id));
+  return { ids, stamp: `${rows.reduce((a, r) => a + r.faces, 0)}|${rows.reduce((a, r) => Math.max(a, r.maxFace), 0)}` };
 }
 
 /** One person's photos: their folder when it exists (the renderer lists it), else the photos where they are now. */
@@ -503,6 +597,7 @@ export function combine(req: CombineRequest, ev: Pick<SortEvents, 'combine'>): P
 export function deleteFaceData(): void {
   if (current) throw new Error('Wait for the running sort job to finish first.');
   db?.close(); db = null;
+  known = null;
   fs.rmSync(dataDir(), { recursive: true, force: true });
   log('info', 'Face data deleted');
 }

@@ -18,7 +18,7 @@ const WIN = process.platform === 'win32';
 const results = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LOOKS = ['glass', 'spatial', 'skeuo', 'liquid', 'maximal'];
-const NAV = ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Image Generator', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings'];
+const NAV = ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Upscale', 'Video editor', 'Wallpapers', 'Sort by person', 'Tidy up', 'Settings'];
 
 export default async function run(win, app) {
   const js = (code, gesture = false) => win.webContents.executeJavaScript(code, gesture);

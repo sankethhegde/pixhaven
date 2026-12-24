@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, protocol, shell } from 'electron';
-import type { JobItem, JobUpdate, ModelDownload, PlayerCaps, Settings, TagFilter, UpscaleOptions, WatchQuery, GenRequest, CombineRequest, LabelInfo, MediaTags, ConvertOptions, ConvertResult, EditSpec, SlideFilter, MediaEntry } from '@shared/types';
+import type { JobItem, JobUpdate, ModelDownload, PlayerCaps, Settings, TagFilter, UpscaleOptions, WatchQuery, CombineRequest, LabelInfo, MediaTags, ConvertOptions, ConvertResult, EditSpec, SlideFilter, MediaEntry } from '@shared/types';
 import { IMAGE_EXTENSIONS, liteOff } from '@shared/types';
 import { getSettings, updateSettings, writeTurnedOn } from './settings';
 import { detectGpu, hasDedicatedGpu } from './gpu-detect';
@@ -17,8 +17,6 @@ import * as sort from './sort-service';
 import * as tidy from './tidy-service';
 import * as library from './library-service';
 import * as player from './player-service';
-import * as generator from './generator-service';
-import * as describer from './describe-service';
 import * as tags from './tags-service';
 import * as watch from './watch-service';
 import * as portfolio from './portfolio-service';
@@ -34,6 +32,7 @@ import * as videoFaces from './video-faces-service';
 import * as videoDupes from './video-dupes-service';
 import { isAttic } from './attic/client';
 import * as stats from './stats';
+import { removeRetired } from './retired';
 import * as playDoctor from './play-doctor';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'clearup', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
@@ -230,6 +229,7 @@ app.whenReady().then(async () => {
   if (st > 0) { await selfTest(process.argv[st + 1] ?? path.join(app.getPath('temp'), 'clearup-selftest.json')); cleanTemp(true); app.exit(0); return; }
   cleanTemp();
   nativeTheme.themeSource = getSettings().theme;
+  setTimeout(() => void removeRetired(app.getPath('userData')), 15_000);   // 1.2.5: the Image Generator's leftovers
 
   // clearup://img/<encoded path> serves local photos to the UI (images only);
   // clearup://thumb/… and clearup://preview/… serve the media library's cached thumbnails and viewer pictures.
@@ -300,7 +300,7 @@ app.on('before-quit', e => {
   player.closeAll();     // a video still open in the player would otherwise keep its labels waiting until next time
   void tags.flushNow().catch(() => {}).finally(() => app.quit());
 });
-app.on('quit', () => { cleanTemp(true); watch.close(); tags.close(); generator.close(); describer.close(); });
+app.on('quit', () => { cleanTemp(true); watch.close(); tags.close(); });
 
 /** GEN-04: low-spec mode follows the GPU until the user sets it themselves. */
 function applyAutoLowSpec(gpu: Awaited<ReturnType<typeof detectGpu>>): void {
@@ -477,34 +477,6 @@ handle('queue:cancel', (id: string) => {
 
 // ---- quality models (download on first use) ----
 let modelDl: ModelDownload = { state: 'idle', progress: 0 };
-// v2.6 Image Generator
-// v2.7 Describe a picture
-handle('describe:status', () => describer.status());
-handle('describe:download', () => { void describer.download(s => send('describe:status', s)); });
-handle('describe:cancelDownload', () => describer.cancelDownload());
-handle('describe:remove', () => describer.remove());
-handle('describe:run', (file: string) => describer.describe(file));
-handle('describe:pick', async () => {
-  const r = await dialog.showOpenDialog(win!, { title: 'Choose a picture to describe', properties: ['openFile'],
-    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'tif', 'tiff', 'gif', 'heic', 'heif', 'avif', 'dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'raf'] }] });
-  return r.canceled ? null : r.filePaths[0];
-});
-handle('gen:status', () => generator.status());
-handle('gen:openLicence', () => shell.openExternal(generator.status().licence));   // only this one page
-handle('gen:download', () => { void generator.download(s => send('gen:status', s)); });
-handle('gen:downloadEncoder', () => { void generator.downloadEncoderPart(s => send('gen:status', s)); });
-handle('gen:cancelDownload', () => generator.cancelDownload());
-handle('gen:remove', () => generator.remove());
-handle('gen:generate', (req: GenRequest) => generator.generate(req, p => { if (p.image?.path) stats.add('generated'); send('gen:progress', p); }));
-handle('gen:history', () => generator.history());
-handle('gen:forget', (id: string) => generator.forget(id));
-handle('gen:tokens', (prompt: string) => generator.tokens(prompt));
-handle('gen:chooseFolder', async () => {
-  const r = await dialog.showOpenDialog(win!, { title: 'Save generated images in…', defaultPath: generator.outputDir(), properties: ['openDirectory', 'createDirectory'] });
-  if (r.canceled) return null;
-  updateSettings({ generator: { ...getSettings().generator, outputDir: r.filePaths[0] } });
-  return r.filePaths[0];
-});
 handle('models:status', () => ({ installed: modelStatus(), download: modelDl, sizeMb: DOWNLOAD_MB }));
 handle('models:download', async () => {
   if (modelDl.state === 'downloading') return;
@@ -534,6 +506,16 @@ handle('sort:scan', async (root: string) => {
   done.then(r => {
     send('sort:scanned', r);
     if (!r.cancelled) notifyDone('PixHaven: scan finished', `${path.basename(root)} is ready to review.`);
+  }).catch(e => send('sort:progress', { folder: root, phase: 'error', done: 0, total: 0, faces: 0, people: 0, error: friendlyError(e) }));
+  return queueId;
+});
+/** 1.2.5 (PIX-20): folders already sorted by hand, one per person. */
+handle('sort:learnPreview', async (root: string) => { const r = await sort.learnPreview(root); return { ...r, dirs: privacy.paths(r.dirs, d => d.dir) }; });
+handle('sort:learn', async (root: string, dirs: string[]) => {
+  const { queueId, done } = await sort.learnFolder(root, dirs, { scan: p => send('sort:progress', p) });
+  done.then(r => {
+    send('sort:scanned', r);
+    if (r.learned) notifyDone('PixHaven: people learned', `${r.learned.people.length} people from their folders.`);
   }).catch(e => send('sort:progress', { folder: root, phase: 'error', done: 0, total: 0, faces: 0, people: 0, error: friendlyError(e) }));
   return queueId;
 });
@@ -622,6 +604,8 @@ handle('videoFaces:related', (p: string) => videoFaces.related(p));   // 1.0.13:
 handle('vdupes:status', () => videoDupes.status());
 handle('vdupes:scan', () => { videoDupes.scan(s => send('vdupes:state', s)); return videoDupes.status(); });
 handle('vdupes:cancel', () => videoDupes.cancel());
+handle('vdupes:not', (file: string, others: string[]) => videoDupes.notDuplicate(file, others));
+handle('vdupes:clearNot', () => videoDupes.clearNotDuplicates());
 handle('vdupes:apply', (c: import('@shared/types').DupeChoices) => videoDupes.apply(c, p => send('vdupes:apply', p)).then(r => { stats.add('dupesRemoved', r.moved.length); return r; }));
 
 // ---- 1.0.7 Attic ----
@@ -776,6 +760,7 @@ handle('privacy:hide', (items: { path: string; folder: boolean }[], on: boolean)
 handle('privacy:hideLabel', (id: number, on: boolean) => privacy.hideLabel(id, on));
 handle('tags:renameFile', (p: string, name: string) => tags.renameFile(p, name));
 // v2.5 Photos tab
+sort.setOnKnown(k => send('photos:known', privacy.paths(k, x => x.path)));   // 1.2.5: hidden folders stay hidden here too
 handle('photos:folders', async () => privacy.paths(await sort.knownFolders(), k => k.path));
 handle('photos:person', (pid: number) => { const r = sort.personItems(pid); return r.dir && !privacy.isVisible(r.dir) ? { dir: null, items: [] } : { ...r, items: privacy.entries(r.items) }; });
 // v2.9 merge a person into the people they really are

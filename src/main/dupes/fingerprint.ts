@@ -28,14 +28,17 @@ function frames(file: string, duration: number, signal: { kill?: () => void }, s
     lowPriority(p);
     const out: Buffer[] = [];
     let err = '';
-    const limit = setTimeout(() => { p.kill(); reject(new Error('Reading the video took too long')); }, Math.max(120, duration * 2) * 1000);
-    signal.kill = () => { p.kill(); };
+    let stopped = false;
+    const limit = setTimeout(() => { stopped = true; p.kill(); reject(new Error('Reading the video took too long')); }, Math.max(120, duration * 2) * 1000);
+    signal.kill = () => { stopped = true; p.kill(); };
     p.stdout.on('data', d => out.push(d));
     p.stderr.on('data', d => { if (err.length < 2000) err += d; });
     p.on('error', e => { clearTimeout(limit); reject(e); });
     p.on('close', code => {
       clearTimeout(limit);
       signal.kill = undefined;
+      // 1.2.5 (PIX-21): stopped half-way is not a fingerprint (its first pictures used to be kept as the whole video).
+      if (stopped) { reject(new Error('Stopped')); return; }
       const buf = Buffer.concat(out);
       if (code === 0 || buf.length >= GRID_W * GRID_H * 3) resolve(new Uint8Array(buf.buffer, buf.byteOffset, buf.length));
       else reject(Object.assign(new Error(err.trim().split(/\r?\n/).pop() || `ffmpeg exited with code ${code}`), { decoderOptions: skip && /decoder options|skip_frame|skip_loop_filter/i.test(err) }));

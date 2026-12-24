@@ -7,6 +7,8 @@ import electron from 'electron';
 const script = process.argv[2] ?? 'tests/e2e.mjs';
 const out = path.resolve(process.argv[3] ?? 'e2e-output');
 fs.mkdirSync(out, { recursive: true });
+// --fresh: starts as a new user (only this test's own app data).
+if (process.argv.includes('--fresh')) fs.rmSync(path.join(out, 'appdata'), { recursive: true, force: true });
 const r = spawnSync(electron, ['.'], {
   stdio: 'inherit',
   // Own app data, never the real one (it would also move a real ClearUp folder to PixHaven).

@@ -5,13 +5,15 @@
 // go to the copy that stays.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
 import type { DupeApplyProgress, DupeApplyResult, DupeChoices, DupeScanState, DupeVideo } from '@shared/types';
 import type { FileRef } from './library/tags';
 import { REMOVED_DUPLICATES } from '@shared/types';
 import { fingerprint, fileHash, refineCut } from './dupes/fingerprint';
-import { findPairs, planDupes, type Fingerprint } from './dupes/video-match';
+import matchWorker from './dupes/match-worker?modulePath';
+import type { DupePlan, Fingerprint } from './dupes/video-match';
 import { allVideos } from './watch-service';
 import { videos as atticVideos, move as atticMove, newFolder as atticNewFolder } from './attic-service';
 import type { MediaEntry } from '@shared/types';
@@ -37,7 +39,12 @@ function store(): DatabaseSync {
   db.exec(`PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS fp2 (path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, duration REAL, width INTEGER, height INTEGER,
       hashes BLOB, centre BLOB, mirror BLOB, blank BLOB, error TEXT);
-    CREATE TABLE IF NOT EXISTS sha (path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, hash TEXT);`);
+    CREATE TABLE IF NOT EXISTS sha (path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, hash TEXT);
+    CREATE TABLE IF NOT EXISTS not_dupes (a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY (a, b));`);
+  // 1.2.5 (PIX-21): before, Stop kept half-read videos as if they were whole. Those with far fewer pictures than their
+  // length are read again, once (`whole` marks what this version read: a damaged file can really be that short).
+  try { db.exec('ALTER TABLE fp2 ADD COLUMN whole INTEGER'); } catch { /* there already */ }
+  db.exec('DELETE FROM fp2 WHERE whole IS NULL AND error IS NULL AND duration > 20 AND length(blank) < duration * 0.8');
   return db;
 }
 
@@ -76,7 +83,7 @@ export function scan(send: (s: DupeScanState) => void): void {
       const todo = videos.filter(v => { const r = get.get(v.path) as { size: number; mtime: number } | undefined; return !r || r.size !== v.size || r.mtime !== Math.floor(v.mtime); });
       state = { ...state, total: todo.length, done: 0 };
       send(state);
-      const put = d.prepare('INSERT OR REPLACE INTO fp2 (path, size, mtime, duration, width, height, hashes, centre, mirror, blank, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const put = d.prepare('INSERT OR REPLACE INTO fp2 (path, size, mtime, duration, width, height, hashes, centre, mirror, blank, error, whole) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)');
       let next = 0, last = 0;
       const t0 = Date.now();
       const worker = async () => {
@@ -86,22 +93,24 @@ export function scan(send: (s: DupeScanState) => void): void {
           kills.add(signal);
           try {
             const f = await fingerprint(v.path, signal, isAttic(v.path) ? { size: v.size, mtime: v.mtime } : undefined);
-            put.run(v.path, v.size, Math.floor(v.mtime), f.duration, f.width, f.height, bytes(f.hashes), bytes(f.centre), bytes(f.mirror), f.blank, null);
+            if (!cancelled) put.run(v.path, v.size, Math.floor(v.mtime), f.duration, f.width, f.height, bytes(f.hashes), bytes(f.centre), bytes(f.mirror), f.blank, null);
           } catch (e) {
             if (!cancelled) put.run(v.path, v.size, Math.floor(v.mtime), 0, 0, 0, null, null, null, null, String((e as Error).message).slice(0, 300));
           } finally { kills.delete(signal); }
           state.done++;
-          if (Date.now() - last > 300) { last = Date.now(); send({ ...state, current: v.name }); }
+          if (Date.now() - last > 300) { last = Date.now(); state.etaSeconds = state.done >= 4 ? Math.round(((Date.now() - t0) / 1000 / state.done) * (todo.length - state.done)) : undefined; send({ ...state, current: v.name }); }
         }
       };
       await Promise.all([worker(), worker()]);
       if (cancelled) { state = { ...state, state: 'cancelled', current: undefined }; send(state); return; }
       if (todo.length) log('info', `Duplicate videos: read ${todo.length} video(s) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-      state = { ...state, state: 'matching', current: undefined };
+      state = { ...state, state: 'matching', current: undefined, etaSeconds: undefined };
       send(state);
-      await match(videos.map(v => v.path));
+      await match(videos.map(v => v.path), kills);
+      if (cancelled) { state = { ...state, state: 'cancelled' }; send(state); return; }
       send(state);
     } catch (e) {
+      if (cancelled) { state = { ...state, state: 'cancelled', current: undefined }; send(state); return; }
       log('error', 'Duplicate videos', e);
       state = { ...state, state: 'error', error: (e as Error).message };
       send(state);
@@ -115,12 +124,13 @@ const video = (f: { path: string; size: number; mtime: number; duration: number;
   ({ path: f.path, name: path.basename(f.path), size: f.size, mtime: f.mtime, duration: f.duration, width: f.width, height: f.height });
 
 /** Finds the duplicates among these videos (fingerprints already read). */
-async function match(paths: string[]): Promise<void> {
+async function match(paths: string[], kills: Set<{ kill?: () => void }>): Promise<void> {
   const t0 = Date.now();
   const d = store();
   const want = new Set(paths.map(key));
   const rows = (d.prepare('SELECT * FROM fp2').all() as unknown as Row[]).filter(r => want.has(key(r.path)));
-  const fps = rows.filter(r => !r.error && r.hashes && r.centre && (isAttic(r.path) || fs.existsSync(r.path))).map(toFp);
+  const there = await Promise.all(rows.map(r => isAttic(r.path) || fs.promises.access(r.path).then(() => true, () => false)));
+  const fps = rows.filter((r, i) => !r.error && r.hashes && r.centre && there[i]).map(toFp);
   // Exact copies: same size, then the same bytes (hashes kept until the file changes).
   const bySize = new Map<number, number[]>();
   fps.forEach((f, i) => bySize.set(f.size, [...(bySize.get(f.size) ?? []), i]));
@@ -138,17 +148,70 @@ async function match(paths: string[]): Promise<void> {
     }
     for (let x = 0; x < g.length; x++) for (let y = x + 1; y < g.length; y++) if (h[x] === h[y]) exact.push([g[x], g[y]]);
   }
-  const pairs = findPairs(fps);
-  const plan = planDupes(fps, pairs, exact);
+  // What you said is not a duplicate, as indexes.
+  const at = new Map(fps.map((f, i) => [key(f.path), i]));
+  const notDupes = (d.prepare('SELECT a, b FROM not_dupes').all() as { a: string; b: string }[]).flatMap(r => {
+    const a = at.get(r.a), b = at.get(r.b);
+    return a === undefined || b === undefined ? [] : [a < b ? `${a}|${b}` : `${b}|${a}`];
+  });
+  const starred = tags.tagStore().tagsFor(fps.map(f => f.path));
+  const facts = fps.map(f => ({ path: f.path, size: f.size, mtime: f.mtime, duration: f.duration, width: f.width, height: f.height, stars: starred[f.path]?.stars ?? 0 }));
+  const plan = await new Promise<DupePlan>((resolve, reject) => {
+    const w = new Worker(matchWorker, { workerData: { fps, facts, exact, notDupes } });
+    const stop = { kill: () => void w.terminate() };
+    kills.add(stop);
+    w.once('message', (p: DupePlan) => resolve(p));
+    w.once('error', reject);
+    w.once('exit', () => { kills.delete(stop); reject(new Error('Comparing stopped')); });    // after an answer: no effect
+  });
+  const saves = (g: DupePlan['same'][number]) => g.members.reduce((n, m) => n + fps[m].size, 0) - (g.keep === null ? Math.max(...g.members.map(m => fps[m].size)) : fps[g.keep].size);
+  // The most space to win first.
+  plan.same.sort((a, b) => saves(b) - saves(a));
+  plan.longer.sort((a, b) => fps[b.shorter].size - fps[a.shorter].size);
+  plan.combine.sort((a, b) => b.overlapSec - a.overlapSec);
   state = {
     ...state, state: 'done', at: Date.now(), current: undefined, failed: rows.filter(r => r.error).length,
-    same: plan.same.map((g, i) => ({ id: `s${i}`, videos: g.members.map(m => video(fps[m])), keep: g.keep === null ? null : fps[g.keep].path, exact: g.exact,
+    same: plan.same.map((g, i) => ({ id: `s${i}`, videos: g.members.map(m => video(fps[m])), keep: g.keep === null ? null : fps[g.keep].path, exact: g.exact, why: g.why, saves: saves(g),
       notes: Object.fromEntries(Object.entries(g.notes).map(([m, n]) => [fps[Number(m)].path, n])) })),
     longer: plan.longer.map((l, i) => ({ id: `l${i}`, longer: video(fps[l.longer]), shorter: video(fps[l.shorter]), at: l.at, how: l.how })),
     combine: plan.combine.map((c, i) => ({ id: `c${i}`, first: video(fps[c.first]), second: video(fps[c.second]), cut: c.cut, overlapSec: c.overlapSec })),
   };
+  state.notDupes = countNot();
   save();
   log('info', `Duplicate videos: ${fps.length} videos compared in ${Date.now() - t0} ms: ${state.same.length} same, ${state.longer.length} longer, ${state.combine.length} to combine`);
+}
+
+// ---------- 1.2.5: "Not a duplicate" ----------
+
+const countNot = () => (store().prepare('SELECT COUNT(*) AS n FROM not_dupes').get() as { n: number }).n;
+
+/** `file` is not the same as any of `others`: remembered, so they are not matched again. Files are not touched. */
+export function notDuplicate(file: string, others: string[]): DupeScanState {
+  if (state.state === 'scanning' || state.state === 'matching') return state;
+  const put = store().prepare('INSERT OR IGNORE INTO not_dupes (a, b) VALUES (?, ?)');
+  const f = key(file), rest = new Set(others.map(key).filter(o => o !== f));
+  for (const o of rest) { const [a, b] = [f, o].sort(); put.run(a, b); }
+  const pair = (a: DupeVideo, b: DupeVideo) => (key(a.path) === f && rest.has(key(b.path))) || (key(b.path) === f && rest.has(key(a.path)));
+  state = {
+    ...state, notDupes: countNot(),
+    same: state.same.map(g => {
+      if (!g.videos.some(v => key(v.path) === f) || !g.videos.some(v => rest.has(key(v.path)))) return g;
+      const videos = g.videos.filter(v => key(v.path) !== f), keep = g.keep && key(g.keep) !== f ? g.keep : null;
+      return { ...g, videos, keep, why: keep ? g.why : null, saves: videos.reduce((n, v) => n + v.size, 0) - (videos.find(v => v.path === keep)?.size ?? Math.max(0, ...videos.map(v => v.size))) };
+    }).filter(g => g.videos.length > 1),
+    longer: state.longer.filter(l => !pair(l.longer, l.shorter)),
+    combine: state.combine.filter(c => !pair(c.first, c.second)),
+  };
+  save();
+  return state;
+}
+
+/** Forgets every "Not a duplicate"; the next check shows those matches again. */
+export function clearNotDuplicates(): DupeScanState {
+  store().exec('DELETE FROM not_dupes');
+  state = { ...status(), notDupes: 0 };
+  save();
+  return state;
 }
 
 // ---------- applying ----------

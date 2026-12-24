@@ -30,41 +30,6 @@ export interface UpscaleOptions {
   jpgQuality: number; // 1-100, also used for WEBP
 }
 
-// ---------------- v2.6 Image Generator ----------------
-export type GenStyle = 'none' | 'photo' | 'illustration' | 'anime' | 'painting' | '3d';
-export type GenSize = 'square' | 'portrait' | 'landscape';
-export interface GeneratorSettings {
-  outputDir: string | null;   // null = PicturesPixHaven
-  style: GenStyle;
-  size: GenSize;
-  count: number;              // images per request, 1–4
-  quality: 'fast' | 'better'; // 4 or 8 steps
-  format: OutputFormat;       // v2.6: JPG (quality 92) by default; PNG or WEBP
-}
-export interface GenRequest {
-  prompt: string; style: GenStyle; size: GenSize; count: number; quality: 'fast' | 'better'; seed: number | null; format?: OutputFormat;
-  init?: string;        // v2.8: start from this picture (image to image); the shape follows it
-  strength?: number;    // how much is redrawn: 0.35 close, 0.55 similar, 0.75 loose
-}
-export interface GenImage {
-  id: string; path: string | null; url: string; prompt: string; style: GenStyle; seed: number;
-  width: number; height: number; steps: number; created: number; hidden?: boolean;
-  from?: string; strength?: number;   // v2.8: made from this picture (its file name), and how freely   // hidden: stopped by the safety filter (not saved)
-}
-export interface GenStatus {
-  installed: boolean; bytes: number; device: 'dml' | 'cpu' | null; loaded: boolean; outputDir: string;
-  encoder: { installed: boolean; bytes: number; download: { state: 'idle' | 'downloading' | 'error'; got: number; total: number; error?: string } };
-  download: { state: 'idle' | 'downloading' | 'error'; got: number; total: number; error?: string };
-  modelName: string; source: string; licence: string;
-}
-/** v2.7 "Describe a picture" */
-export interface DescribeResult { prompt: string; style: GenStyle | null; short: string; paragraph: string; ms: number }
-export interface DescribeStatus {
-  installed: boolean; bytes: number; modelName: string; source: string;
-  download: { state: 'idle' | 'downloading' | 'error'; got: number; total: number; error?: string };
-}
-export interface GenProgress { jobId: string; index: number; count: number; step: number; steps: number; phase: 'loading' | 'working' | 'done' | 'cancelled' | 'error'; error?: string; image?: GenImage }
-
 export interface Settings {
   lowSpec: boolean;          // GEN-04
   lowSpecAuto: boolean;      // true until the user flips the toggle themselves
@@ -81,7 +46,6 @@ export interface Settings {
   sort: SortSettings;
   tidy: TidySettings;
   library: LibrarySettings;
-  generator: GeneratorSettings;
   lite: LiteSettings;        // 1.1.2 Light mode (called Saver mode on screen since 1.2.0)
   background: AppBackground; // 1.2.0: a picture behind the whole app
   look: AppLook;              // 1.2.1: Lumen, Darkroom or Studio; 1.2.2: Glass, Spatial, Skeuomorphic, Liquid glass, Maximal
@@ -264,7 +228,7 @@ export interface FolderStatus {
 // ---------------- Job queue (GEN-01) ----------------
 export interface QueueItem {
   id: string;
-  kind: 'upscale' | 'scan' | 'regroup' | 'apply' | 'undo' | 'download' | 'generate' | 'combine' | 'convert';
+  kind: 'upscale' | 'scan' | 'regroup' | 'apply' | 'undo' | 'download' | 'combine' | 'convert';
   label: string;
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   added: number;
@@ -346,6 +310,17 @@ export interface MediaEntry {
   copies?: string[];          // 1.0.11: the same video (name and size) elsewhere too: shown once, these are the others
 }
 /** v2.5 Photos tab: a folder scanned or sorted before. */
+/** 1.2.5 (PIX-20) "Learn from sorted folders": folders the user made, one per person. */
+export interface LearnDir { dir: string; name: string; photos: number; known: boolean }
+export interface LearnPreview { root: string; dirs: LearnDir[] }
+export interface LearnResult {
+  people: { name: string; photos: number }[];
+  mixed: string[];      // nobody stands out in these folders: left out
+  noFaces: string[];    // no clear face in these
+  linked: number;       // photos shown in another person's folder too
+  others: number;       // people in the photos without a folder of their own
+}
+
 export interface KnownFolder { path: string; people: number; photos: number; lastScan: number | null; sorted: number | null; id?: number; personFolders?: number }
 
 // v2.8 Combine people across sorted folders (Photos tab): the same person sorted in several folders ends up in one.
@@ -568,7 +543,7 @@ export const REMOVED_DUPLICATES = 'Removed duplicates';
 
 export interface DupeVideo { path: string; name: string; size: number; mtime: number; duration: number; width: number; height: number }
 /** The same video more than once: keep one (null = you choose: the copies are of the same quality). */
-export interface DupeSameGroup { id: string; videos: DupeVideo[]; keep: string | null; exact: boolean; notes: Record<string, string[]> }   // notes by path: Mirrored, Cropped, 1.5× speed
+export interface DupeSameGroup { id: string; videos: DupeVideo[]; keep: string | null; exact: boolean; notes: Record<string, string[]>; why?: 'quality' | 'starred' | 'alike' | null; saves?: number }   // why (1.2.5): the reason `keep` is suggested; saves: bytes won; notes by path: Mirrored, Cropped, 1.5× speed
 /** One video holds all of another (from `at` seconds). */
 export interface DupeLonger { id: string; longer: DupeVideo; shorter: DupeVideo; at: number; how?: string | null }   // how: "mirrored", "cropped", "at another speed"
 /** The end of `first` is the start of `second`: play `first`, then `second` from `cut` seconds. */
@@ -579,6 +554,8 @@ export interface DupeScanState {
   done: number; total: number; current?: string; error?: string;
   failed?: number;                       // videos that could not be read
   at?: number;                           // when the results were made
+  etaSeconds?: number;                   // 1.2.5: reading, time left
+  notDupes?: number;                     // 1.2.5: pairs you said are not duplicates
   same: DupeSameGroup[]; longer: DupeLonger[]; combine: DupeCombine[];
 }
 
@@ -598,7 +575,7 @@ export interface DupeApplyResult {
 // ---------- 1.1.2 Light mode ----------
 
 /** What can be kept on in Light mode; everything not kept is switched off (its tab hidden, its background work stopped). */
-export type LiteFeature = 'watch' | 'attic' | 'people' | 'hover' | 'writeTags' | 'updates' | 'wallpaper' | 'editor' | 'upscale' | 'generator' | 'sort' | 'tidy';
+export type LiteFeature = 'watch' | 'attic' | 'people' | 'hover' | 'writeTags' | 'updates' | 'wallpaper' | 'editor' | 'upscale' | 'sort' | 'tidy';
 export interface LiteSettings { on: boolean; keep: LiteFeature[] }
 export const LITE_FEATURES: { id: LiteFeature; label: string; note: string }[] = [
   { id: 'watch', label: 'Keep the Videos list up to date', note: 'Watches the added drives and folders for new and removed videos.' },
@@ -610,7 +587,6 @@ export const LITE_FEATURES: { id: LiteFeature; label: string; note: string }[] =
   { id: 'wallpaper', label: 'Wallpaper recommended', note: 'The Wallpaper recommended tab.' },
   { id: 'editor', label: 'Video editor', note: 'The Video editor tab.' },
   { id: 'upscale', label: 'Upscale', note: 'The Upscale tab.' },
-  { id: 'generator', label: 'Image Generator', note: 'The Image Generator tab.' },
   { id: 'sort', label: 'Sort by person', note: 'The Sort by person tab.' },
   { id: 'tidy', label: 'Tidy up', note: 'The Tidy up tab (duplicates, blurry photos, duplicate videos).' },
 ];
@@ -626,7 +602,7 @@ export interface DashItem { id: string; x: number; y: number; w: number; h: numb
 // ---------------- 1.2.0: app background and the Home dashboard ----------------
 /** A picture shown behind the whole app, blurred and darkened so text stays readable. */
 export interface AppBackground { path: string | null; blur: number; dim: number }   // blur 0–40 px, dim 0–90 %
-export type StatKey = 'upscaled' | 'generated' | 'converted' | 'sorted' | 'tidied' | 'dupesRemoved' | 'wallpapers';
+export type StatKey = 'upscaled' | 'converted' | 'sorted' | 'tidied' | 'dupesRemoved' | 'wallpapers';
 export interface Dashboard {
   time: { today: number; week: number; all: number; days: { day: string; seconds: number }[]; days14: { day: string; seconds: number }[] };   // seconds; days = last 7, days14 = last 14, oldest first
   counts: Record<StatKey, number>;

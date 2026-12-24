@@ -112,12 +112,15 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
   useEffect(() => {
     let live = true;
     let session: string | null = null;
+    // 1.2.5: a jump still under way in the last video is not carried over (the new one stayed black, waiting for that time).
+    pendingSeek.current = null; pendingResume.current = null; setSkipping(false); wantPlayRef.current = true;
     lastTime.current = null; setInfo(null); setStream(null); setError(null); setProblem(null); setNow(0); setCues([]); setSubId(null); setAudio(0); setResume(null); setWaiting(true);
     frames.current.clear();
     api.player.open(src, playerCaps()).then(i => {
       session = i.session;
       if (!live) { void api.player.close(i.session); return; }
       // 1.0.8: no question: it carries on where you stopped (a chip offers Start over).
+      pendingSeek.current = null;
       setInfo(i); setSubs(i.subtitles); setResume(null); setWantPlay(true); pendingResume.current = i.resumeAt; setResumedAt(null);
       setStream({ url: i.url, base: i.base, mode: i.mode, reason: i.reason, encoder: i.encoder });
     }).catch(e => { if (live) fail(errorText(e)); });
@@ -180,13 +183,18 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
     if (stream.mode === 'direct') { const v = video.current; if (v) { v.currentTime = target; if (play) void v.play().catch(() => {}); } return; }
     // Streams can't seek inside themselves (no byte ranges): FFmpeg restarts at the new place.
     const v = video.current;
-    const wasPaused = v?.paused ?? false;
-    try { loadStream(await api.player.seek(info.session, target), play ?? !wasPaused, target); } catch (e) { fail(errorText(e)); }
-  }, [info, stream, base, duration, loadStream]);
+    // 1.2.5: a <video> that has not started yet (jumping again quickly) says nothing about being paused: what was asked does.
+    const wasPaused = !v || pendingSeek.current !== null || !v.played.length ? !wantPlayRef.current : v.paused;
+    try {
+      const s = await api.player.seek(info.session, target);
+      if (srcRef.current === src) loadStream(s, play ?? !wasPaused, target);      // 1.2.5: another video is open by now: not for that one
+    } catch (e) { if (srcRef.current === src) fail(errorText(e)); }
+  }, [info, stream, base, duration, loadStream, src]);
 
   const togglePlay = useCallback(() => {
     const v = video.current;
     if (!v || resume !== null) return;
+    wantPlayRef.current = v.paused;
     if (v.paused) void v.play().catch(() => {}); else v.pause();
   }, [resume]);
 
@@ -207,16 +215,16 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
    * Exact position in a copied stream: it starts on the keyframe before the wanted time and the player can't seek
    * inside a stream, so the gap (usually under 2 s) is played hidden and muted at 16× and the picture shown from there.
    */
-  const skipLoop = useRef(false);
+  const skipLoop = useRef<HTMLVideoElement | null>(null);   // the <video> being skipped (a new source makes a new one)
   const catchUp = () => {
     const v = video.current;
-    if (!v || pendingSeek.current === null || !stream || skipLoop.current) return;
-    skipLoop.current = true;
+    if (!v || pendingSeek.current === null || !stream || skipLoop.current === v) return;
+    skipLoop.current = v;
     setSkipping(true);
     // Checked on every frame, slowing down near the target so it stops within a frame or two.
     const step = () => {
       const want = pendingSeek.current;
-      if (want === null || video.current !== v) { skipLoop.current = false; return; }
+      if (want === null || video.current !== v) { if (skipLoop.current === v) skipLoop.current = null; return; }
       const remaining = want - stream.base - v.currentTime;
       if (remaining > 0.03) {
         v.muted = true;
@@ -226,7 +234,7 @@ export function Player({ items, index, infos, onIndex, onClose, playlist, embedd
         return;
       }
       pendingSeek.current = null;
-      skipLoop.current = false;
+      skipLoop.current = null;
       setSkipping(false);
       v.muted = muted;
       v.playbackRate = speed;

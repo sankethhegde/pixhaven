@@ -108,6 +108,15 @@ export default async function run(win, app) {
     await js(`window.clearup.tags.addLabel([${JSON.stringify({ path: copy, size: st.size, mtime: st.mtimeMs })}], 'Holiday', null)`);
     await js(`window.clearup.tags.setStars([${JSON.stringify({ path: copy, size: st.size, mtime: st.mtimeMs })}], 4)`);
 
+    // 1.2.5 (PIX-21): what the old Stop left behind: a 90 s video kept with 5 pictures. It has to be read again.
+    {
+      const v = path.join(V, 'Beach day.mp4'), s = fs.statSync(v), { DatabaseSync } = await import('node:sqlite');
+      const d = new DatabaseSync(path.join(process.env.CLEARUP_USER_DATA, 'video-dupes.db'));
+      d.exec('CREATE TABLE IF NOT EXISTS fp2 (path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, duration REAL, width INTEGER, height INTEGER, hashes BLOB, centre BLOB, mirror BLOB, blank BLOB, error TEXT)');
+      const h = new Uint8Array(40);
+      d.prepare('INSERT OR REPLACE INTO fp2 (path, size, mtime, duration, width, height, hashes, centre, mirror, blank, error) VALUES (?, ?, ?, 90, 320, 240, ?, ?, ?, ?, NULL)').run(v, s.size, Math.floor(s.mtimeMs), h, h, h, new Uint8Array(5));
+      d.close();
+    }
     // ---- Tidy up → Duplicate videos: check ----
     await nav('Tidy up');
     await js(`[...document.querySelectorAll('[role=radiogroup][aria-label=Tool] [role=radio]')].find(b => b.innerText.includes('Duplicate videos'))?.click()`);
@@ -125,12 +134,35 @@ export default async function run(win, app) {
       && ['Beach day.mp4', 'VID_2024_0611.mp4', 'Beach day (small).mp4', 'Beach fast.mp4', 'Beach zoomed.mp4', 'Beach on Attic.mp4'].every(n => same[0].some(r => r.startsWith(n))), `${JSON.stringify(same)} · ${took} ms`);
     const notes = await js(`Object.fromEntries([...${page}.querySelectorAll('[data-testid=dupes-same] [data-dupe-video]')].map(r => [r.dataset.dupeVideo, [...r.querySelectorAll('[data-dupe-note]')].map(n => n.dataset.dupeNote)]))`);
     check('the faster and the cropped copies say so', notes['Beach fast.mp4']?.includes('1.5× speed') && notes['Beach zoomed.mp4']?.includes('Cropped'), JSON.stringify(notes));
-    check('you choose which to keep (none chosen yet)', same[0]?.every(r => !r.includes(':keep')) && /choose the one to keep/.test(await js(`${page}.innerText`)));
+    check('an unchanged copy is suggested to keep, never the faster or the cropped one', same[0]?.filter(r => r.endsWith(':keep')).length === 1 && same[0].some(r => ['Beach day.mp4:keep', 'VID_2024_0611.mp4:keep'].includes(r)), JSON.stringify(same[0]));
     const longer = await cards('dupes-longer');
     check('finds the longer version holding the clip', longer.length === 1 && longer[0][1] === 'Beach clip.mp4:remove', JSON.stringify(longer));
     const comb = await cards('dupes-combine');
     check('finds the two overlapping parts to put together', comb.length === 1 && comb[0][0].startsWith('Party part 1') && comb[0][1].startsWith('Party part 2'), JSON.stringify(comb));
     check('an unrelated video is left alone', !(await js(`${page}.innerText`)).includes('Other.mp4'), summary);
+
+    // ---- 1.2.5: compare, not a duplicate ----
+    check('the starred copy is suggested between copies of the same quality', same[0]?.includes('VID_2024_0611.mp4:keep') && /starred copy is kept/.test(await js(`${page}.innerText`)), JSON.stringify(same[0]));
+    const button = (sel, label) => js(`[...${page}.querySelectorAll('[data-testid=${sel}] button')].find(b => b.innerText.trim() === ${JSON.stringify(label)}).click()`, true);
+    await button('dupes-longer', 'Compare');
+    const two = `[...document.querySelectorAll('[data-testid=compare-videos] video')]`;
+    await waitFor(async () => js(`${two}.length === 2 && ${two}.every(v => v.readyState >= 2)`), 20000);
+    await js(`document.querySelector('[data-testid=compare-play]').click()`, true);
+    await sleep(2500);
+    const t2 = await js(`${two}.map(v => [v.currentTime, v.paused, v.muted])`);
+    check('Compare plays both side by side, the clip at its place in the longer one, one with sound', t2.every(x => !x[1] && x[0] > 1) && t2.filter(x => !x[2]).length === 1, JSON.stringify(t2));
+    await shot('01b-compare');
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(300);
+    await button('dupes-longer', 'Not a duplicate');
+    await waitFor(async () => (await cards('dupes-longer')).length === 0, 5000);
+    const again = async () => { await js(`${page}.querySelector('[data-testid=dupes-check]').click()`); await sleep(400); await waitFor(async () => !(await js(`!!${page}.querySelector('[data-testid=dupes-progress]')`)) && !!(await js(`!!${page}.querySelector('[data-testid=dupes-summary]')`)), 60000); await sleep(400); };
+    await again();
+    check('"Not a duplicate" stays away at the next check', (await cards('dupes-longer')).length === 0 && (await cards('dupes-same')).length === 1, await js(`${page}.querySelector('[data-testid=dupes-summary]').innerText`));
+    await js(`[...${page}.querySelectorAll('[data-testid=dupes-summary] button')].find(b => b.innerText === 'Forget that').click()`);
+    await sleep(400);
+    await again();
+    check('"Forget that" brings it back', (await cards('dupes-longer')).length === 1);
 
     // ---- choose and apply ----
     await js(`${page}.querySelector('input[type=radio][aria-label="Keep Beach day.mp4"]').click()`);
@@ -140,6 +172,9 @@ export default async function run(win, app) {
     check('choosing the one to keep marks the others to move', after[0].filter(r => r.endsWith(':remove')).length === 5 && after[0].some(r => r === 'Beach day.mp4:keep') && /6 videos moved, 1 pair combined/.test(bar), bar.replace(/\n/g, ' '));
     await js(`${page}.querySelector('[data-testid=dupes-apply]').click()`);
     await sleep(200);
+    const list = await js(`${page}.querySelector('[data-testid=dupes-confirm-list]').innerText`);
+    check('before anything moves you confirm a list of every video', ['VID_2024_0611.mp4', 'Beach fast.mp4', 'Beach clip.mp4', 'Combine Party part 1.mp4'].every(n => list.includes(n)) && fs.existsSync(path.join(V, 'Old', 'VID_2024_0611.mp4')), list.replace(/\s+/g, ' ').slice(0, 140));
+    await shot('01c-confirm');
     await js(`${page}.querySelector('[data-testid=dupes-confirm]').click()`);
     await waitFor(async () => !!(await js(`!!${page}.querySelector('[data-testid=dupes-result]')`)), 300000);
     const res = await js(`${page}.querySelector('[data-testid=dupes-result]').innerText`);

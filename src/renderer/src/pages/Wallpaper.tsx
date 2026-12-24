@@ -10,13 +10,13 @@ import { Button, Icon, Notice, ProgressBar, Segmented } from '../components/ui';
 import { usePrivacy } from '../components/Privacy';
 import * as T from '../tags';
 
-interface Props { active: boolean; onUpscale: (paths: string[]) => void; onSort: (folder: string) => void; onDescribe: (p: string) => void; onSimilar: (p: string) => void }
+interface Props { active: boolean; onUpscale: (paths: string[]) => void; onSort: (folder: string) => void }
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 const LAST = 'wall.source';
 const remembered = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 
-export function Wallpaper({ active, onUpscale, onSort, onDescribe, onSimilar }: Props) {
+export function Wallpaper({ active, onUpscale, onSort }: Props) {
   const [screens, setScreens] = useState<WallScreen[]>([]);
   const [screenId, setScreenId] = useState<number | null>(null);
   const [watchedCount, setWatchedCount] = useState(0);
@@ -165,7 +165,7 @@ export function Wallpaper({ active, onUpscale, onSort, onDescribe, onSimilar }: 
       )}
 
       {viewer !== null && items[viewer] && (
-        <Viewer items={items} index={viewer} infos={infos.current} onIndex={setViewer} onClose={() => setViewer(null)} onUpscale={onUpscale} onSort={onSort} onDescribe={p => { setViewer(null); onDescribe(p); }} onSimilar={p => { setViewer(null); onSimilar(p); }} />
+        <Viewer items={items} index={viewer} infos={infos.current} onIndex={setViewer} onClose={() => setViewer(null)} onUpscale={onUpscale} onSort={onSort} />
       )}
     </div>
   );

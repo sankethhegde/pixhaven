@@ -3,7 +3,7 @@ import type { DupeApplyProgress, DupeApplyResult, DupeChoices, DupeScanState,
   ApplyProgress, ApplyResult, FolderStatus, GpuStatus, ImageInfo, JobItem, JobUpdate, ModelDownload, ModelId, PhotoRef,
   PowerStatus, QueueItem, ReviewData, SaveResult, ScanProgress, Settings, SortHistory, SortPlan, TidyResults, UpdateStatus, UpscaleOptions,
   FileWriteStatus, Playlist, WatchChange, WatchedFolder, WatchQuery, WatchResult,
-  FileOpResult, KnownFolder, MediaEntry, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, ScanEstimate, MergePlan, MergeResult, PrivacyStatus, WallProgress, WallResult, WallScreen, ConvertCaps, ConvertFile, ConvertOptions, ConvertProgress, ConvertResult, EditSpec, DescribeResult, DescribeStatus, GenImage, GenProgress, GenRequest, GenStatus,
+  FileOpResult, KnownFolder, LearnPreview, LearnResult, MediaEntry, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, ScanEstimate, MergePlan, MergeResult, PrivacyStatus, WallProgress, WallResult, WallScreen, ConvertCaps, ConvertFile, ConvertOptions, ConvertProgress, ConvertResult, EditSpec,
   AtticListing, AtticShareInfo, VideoFaces, AtticStatus, AtticTransfer, DriveInfo, FileDetails, FolderListing, MediaInfo, SearchUpdate, BackupInfo, ImportResult, LabelInfo, MediaTags, TaggedMedia, TagFilter, PlayerCaps, PlayInfo, PlayProblem, PlayStream, RecentVideo, SubtitleCue, SubtitleTrack,
   Dashboard,
 } from '@shared/types';
@@ -30,6 +30,8 @@ interface SortApi {
   deleteData(): Promise<void>;
   upscaleLow(files: { path: string; width: number; height: number }[]): Promise<string[]>;
   estimate(root: string): Promise<ScanEstimate>;
+  learnPreview(root: string): Promise<LearnPreview>;                 // 1.2.5
+  learn(root: string, dirs: string[]): Promise<string>;
 }
 export interface FolderScan { files: { path: string; width: number; height: number }[]; skipped: number; unreadable: string[] }
 export type PathKind = 'folder' | 'image' | 'other' | 'missing';
@@ -146,27 +148,6 @@ interface WatchApi {
   pausedBy(): Promise<string[]>;
 }
 
-interface GenApi {
-  status(): Promise<GenStatus>;
-  download(): Promise<void>;
-  downloadEncoder(): Promise<void>;
-  cancelDownload(): Promise<void>;
-  remove(): Promise<void>;
-  generate(req: GenRequest): Promise<string>;
-  history(): Promise<GenImage[]>;
-  forget(id: string): Promise<void>;
-  tokens(prompt: string): Promise<number>;
-  chooseFolder(): Promise<string | null>;
-  openLicence(): Promise<void>;
-}
-interface DescribeApi {
-  status(): Promise<DescribeStatus>;
-  download(): Promise<void>;
-  cancelDownload(): Promise<void>;
-  remove(): Promise<void>;
-  run(file: string): Promise<DescribeResult>;
-  pick(): Promise<string | null>;
-}
 interface PhotosApi {
   folders(): Promise<KnownFolder[]>;
   person(pid: number): Promise<{ dir: string | null; items: MediaEntry[] }>;
@@ -184,11 +165,6 @@ interface FilesApi {
 }
 
 interface Api {
-  gen: GenApi;
-  onGenStatus(cb: (s: GenStatus) => void): Off;
-  onGenProgress(cb: (p: GenProgress) => void): Off;
-  describe: DescribeApi;
-  onDescribeStatus(cb: (s: DescribeStatus) => void): Off;
   photos: PhotosApi;
   files: FilesApi;
   lib: LibApi;
@@ -201,6 +177,8 @@ interface Api {
     scan(): Promise<DupeScanState>;
     cancel(): Promise<void>;
     apply(c: DupeChoices): Promise<DupeApplyResult>;
+    notDuplicate(file: string, others: string[]): Promise<DupeScanState>;   // 1.2.5
+    clearNotDuplicates(): Promise<DupeScanState>;
   };
   onLibThumb(cb: (i: MediaInfo) => void): Off;
   onAtticStatus(cb: (s: AtticStatus) => void): Off;
@@ -235,7 +213,8 @@ interface Api {
   onModels(cb: (d: ModelDownload) => void): Off;
   onUpdate(cb: (u: UpdateStatus) => void): Off;
   onSortProgress(cb: (p: ScanProgress) => void): Off;
-  onSortScanned(cb: (r: { folderId: number; cancelled?: boolean }) => void): Off;
+  onSortScanned(cb: (r: { folderId: number; cancelled?: boolean; learned?: LearnResult }) => void): Off;
+  onKnownFolders(cb: (k: KnownFolder[]) => void): Off;   // 1.2.5: the Photos list, counted again in the background
   onApplyProgress(cb: (p: ApplyProgress) => void): Off;
   onCombineProgress(cb: (p: CombineProgress) => void): Off;
   privacy: {

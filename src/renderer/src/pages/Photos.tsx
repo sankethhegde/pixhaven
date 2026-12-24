@@ -21,8 +21,6 @@ interface Props {
   active: boolean;
   onUpscale: (paths: string[]) => void;
   onSort: (folder: string) => void;
-  onDescribe: (path: string) => void;
-  onSimilar: (path: string) => void;
 }
 
 type View = 'people' | 'folders';
@@ -33,7 +31,7 @@ const parentOf = (p: string) => { const t = p.replace(/[\\/]+$/, ''); const i = 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : w === 'person' ? 'people' : `${w}s`}`;
 const usable = (e: MediaEntry) => e.kind === 'folder' || e.kind === 'image';
 
-export function Photos({ active, onUpscale, onSort, onDescribe, onSimilar }: Props) {
+export function Photos({ active, onUpscale, onSort }: Props) {
   const [known, setKnown] = useState<KnownFolder[]>([]);
   const [root, setRoot] = useState<string | null>(null);
   const [status, setStatus] = useState<FolderStatus | null>(null);
@@ -79,6 +77,7 @@ export function Photos({ active, onUpscale, onSort, onDescribe, onSimilar }: Pro
 
   const loadKnown = useCallback(() => { void api.photos.folders().then(setKnown).catch(() => {}); }, []);
   useEffect(() => { if (active && !root) loadKnown(); }, [active, root, loadKnown]);
+  useEffect(() => api.onKnownFolders(setKnown), []);   // 1.2.5: counted again in the background, and something changed
   useEffect(() => {
     let frame = 0;
     return api.onLibThumb(i => {
@@ -406,7 +405,7 @@ export function Photos({ active, onUpscale, onSort, onDescribe, onSimilar }: Pro
       </div>
 
       {viewer !== null && photos[viewer] && (
-        <Viewer items={photos} index={viewer} infos={infos.current} onIndex={setViewer} onClose={() => setViewer(null)} onUpscale={onUpscale} onSort={onSort} onDescribe={p => { setViewer(null); onDescribe(p); }} onSimilar={p => { setViewer(null); onSimilar(p); }} />
+        <Viewer items={photos} index={viewer} infos={infos.current} onIndex={setViewer} onClose={() => setViewer(null)} onUpscale={onUpscale} onSort={onSort} />
       )}
       {merging && person && (
         <MergeDialog person={person} people={people} onClose={() => setMerging(false)} onDone={(r, what) => {

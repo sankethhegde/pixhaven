@@ -36,7 +36,7 @@ async function makeFixture() {
 }
 
 export default async function run(win, app) {
-  const js = (code, gesture = false) => win.webContents.executeJavaScript(code, gesture);
+  const js = (code, gesture = false) => win.webContents.executeJavaScript(code, gesture).catch(e => { throw new Error(`${e.message} in: ${code.slice(0, 200)}`); });
   const text = () => js('document.body.innerText');
   async function waitFor(t, ms = 30000) {
     const end = Date.now() + ms;
@@ -286,6 +286,8 @@ export default async function run(win, app) {
         await js(`[...document.querySelectorAll('[data-testid=watch-page] button')].find(b => b.innerText.trim() === 'Full screen').click()`, true);
         await soft(waitFor(async () => !!(await js('document.fullscreenElement')), 4000));
       }
+      // Its buttons come with the video, once that is open.
+      await soft(waitFor(async () => js(`!!document.fullscreenElement?.querySelector('[data-testid=more-button]')`), 8000));
     };
     const more = kind => js(`[...(document.fullscreenElement ?? document).querySelectorAll('[data-more-kind=${kind}]')].map(b => b.dataset.more)`);
     await openFull('p1 sunset.mp4');
@@ -334,6 +336,9 @@ export default async function run(win, app) {
 
     // ---- 1.1.4: watched to the end, the Watched filter and counts; "Same labels" in More like this ----
     await sleep(500);
+    // This 6 s clip may have played to its end above, while people were looked for in it.
+    await js(`window.clearup.player.setWatched(${JSON.stringify(path.join(V, 'a lake.mp4'))}, false, 6)`);
+    await sleep(300);
     await js(`${tileOf('c city.mp4')}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await waitFor(async () => (await js(`document.querySelector('[data-testid=watch-title]')?.innerText`)) === 'c city.mp4', 10000);
     await waitFor(async () => (await js(`${vid}?.duration ?? 0`)) > 1, 10000);

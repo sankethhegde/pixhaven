@@ -49,7 +49,7 @@ function rows(fid: number): Row[] {
 const ref = (r: Row): TidyPhotoRef => ({ id: r.id, path: r.path, name: path.basename(r.path), size: r.size, width: r.width, height: r.height, blur: r.blur, thumbUrl: r.thumb ? fileUrl(r.thumb) : '' });
 
 export function history(fid: number): SortHistory[] {
-  return getDb().prepare("SELECT id, kind, created, state, summary FROM sorts WHERE folder_id = ? AND kind != 'people' ORDER BY id DESC LIMIT 10").all(fid) as unknown as SortHistory[];
+  return getDb().prepare("SELECT id, kind, created, state, summary FROM sorts WHERE folder_id = ? AND kind NOT IN ('people', 'learn') ORDER BY id DESC LIMIT 10").all(fid) as unknown as SortHistory[];
 }
 
 export function tidyResults(fid: number): TidyResults {

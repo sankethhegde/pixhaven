@@ -2,7 +2,7 @@
 // underneath, and "Up next" on the right with the other videos of the folder, view or playlist. Theatre makes the
 // video wider and moves Up next below it; Full screen is the player's own. The player is the usual one
 // (components/Player.tsx, embedded), so formats, subtitles, sound tracks, resume and shortcuts all work the same.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { MediaEntry, MediaInfo } from '@shared/types';
 import { fmtBytes, fmtClock } from '../api';
@@ -21,6 +21,38 @@ import { SETTINGS_EVENT } from '../background';
 import { api } from '../api';
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+
+const GAP = 4, EXTRA = 6;          // Up next: space between rows, rows drawn above and below the ones in view
+
+/**
+ * 1.2.5 (PIX-16): which rows of a long list are in view (plus a few around them). All rows have one height, measured on
+ * a drawn one. `scroller` is what scrolls: the list itself, or in Theatre the whole page, with the list further down.
+ */
+function useRowsInView(count: number, scroller: RefObject<HTMLElement | null>, box: RefObject<HTMLElement | null>, layout: unknown) {
+  const [view, setView] = useState({ from: 0, to: Math.min(count, 20), pitch: 97 });
+  useLayoutEffect(() => {
+    const s = scroller.current, b = box.current;
+    if (!s || !b) return;
+    const measure = () => {
+      if (!s.clientHeight) return;      // another tab is open
+      const h = b.querySelector<HTMLElement>('[data-row]')?.offsetHeight;
+      const top = s.getBoundingClientRect().top - b.getBoundingClientRect().top;
+      setView(v => {
+        const pitch = h ? h + GAP : v.pitch;
+        const from = Math.min(Math.max(0, Math.floor(top / pitch) - EXTRA), Math.max(0, count - 1));
+        const to = Math.min(count, Math.max(from + 1, Math.ceil((top + s.clientHeight) / pitch) + EXTRA));
+        return v.from === from && v.to === to && v.pitch === pitch ? v : { from, to, pitch };
+      });
+    };
+    measure();
+    s.addEventListener('scroll', measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(s);
+    for (const c of s.children) ro.observe(c);      // Theatre: what is above the list grew or shrank
+    return () => { s.removeEventListener('scroll', measure); ro.disconnect(); };
+  }, [count, scroller, box, layout]);
+  return view;
+}
 
 interface Props {
   items: MediaEntry[];               // the videos to choose from (folder, view or playlist), in order
@@ -67,12 +99,15 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
   const info = infos.get(item.path);
   const videos = useMemo(() => items.map((e, i) => ({ e, i })).filter(x => x.e.kind === 'video'), [items]);
   const list = useRef<HTMLDivElement>(null);
+  const rowsBox = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const rows = useRowsInView(videos.length, theatre ? page : list, rowsBox, theatre);
   P.usePositions();
   useEffect(() => { P.want(videos.map(v => v.e.path)); void P.loadWatched(); }, [videos]);
 
-  // Thumbnails and lengths for Up next (the folder's may not all be made yet).
+  // Thumbnails and lengths for the rows in view (the folder's may not all be made yet).
   useEffect(() => {
-    const want = videos.map(v => v.e).filter(e => !infos.get(e.path)?.thumb).slice(0, 400);
+    const want = videos.slice(rows.from, rows.to).map(v => v.e).filter(e => !infos.get(e.path)?.thumb);
     if (!want.length) return;
     let live = true;
     api.lib.thumbs(want.map(T.ref)).then(ready => { for (const i of ready) infos.set(i.path, i); if (live && ready.length) setTick(t => t + 1); }).catch(() => {});
@@ -80,17 +115,18 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
     void T.loadFor(want.map(T.ref));
     return () => { live = false; off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videos]);
+  }, [videos, rows.from, rows.to]);
   // The one playing stays in view in Up next. 1.0.13: only Up next's own list scrolls; scrollIntoView also scrolled the
   // page, so in Theatre (Up next below the video) the next video started off screen. There the page goes back up to it.
-  const page = useRef<HTMLDivElement>(null);
+  // 1.2.5: worked out from its place in the list, as a row out of view is not drawn.
+  const pos = videos.findIndex(v => v.i === index);
   useEffect(() => {
     if (theatre) { page.current?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    const box = list.current, el = box?.querySelector<HTMLElement>('[data-now-playing]');
-    if (!box || !el) return;
-    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - 8);
-  }, [index, theatre]);
+    const box = list.current;
+    if (!box || pos < 0) return;
+    const top = pos * rows.pitch;
+    if (top < box.scrollTop || top + rows.pitch > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - 8);
+  }, [pos, theatre, rows.pitch]);
   // T (theatre) when no text box has the keys.
   useEffect(() => {
     if (!active) return;
@@ -104,21 +140,22 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
   });
 
   const folder = item.path.replace(/[\\/][^\\/]*$/, '');
-  const pos = videos.findIndex(v => v.i === index);
   const upNext = (
     <div className="min-h-0 flex flex-col" aria-label="Up next" data-testid="up-next">
       <div className="flex items-center gap-2 px-1 pb-2">
         <span className="text-sm font-semibold">Up next</span>
         <span className="text-xs text-muted truncate">{title} · {pos + 1} of {videos.length}</span>
       </div>
-      <div ref={list} className={`space-y-1 ${theatre ? '' : 'overflow-y-auto min-h-0 flex-1 pr-1'}`}>
-        {videos.map(({ e, i }) => {
+      <div ref={list} data-testid="up-next-list" className={theatre ? '' : 'overflow-y-auto min-h-0 flex-1 pr-1'}>
+        <div ref={rowsBox} className="relative" style={{ height: Math.max(0, videos.length * rows.pitch - GAP) }}>
+        {videos.slice(rows.from, rows.to).map(({ e, i }, k) => {
           const inf = infos.get(e.path);
           const now = i === index;
           const stars = T.tagsOf(e.path)?.stars ?? 0;
           return (
             // 1.2.2 (PIX-4 swipe actions): drag a row left to mark it watched (or not).
-            <SwipeRow key={e.path} className="rounded-lg" action={P.isWatched(e.path) ? 'Not watched' : '✓ Watched'}
+            <div key={e.path} data-row className="absolute inset-x-0" style={{ top: (rows.from + k) * rows.pitch }}>
+            <SwipeRow className="rounded-lg" action={P.isWatched(e.path) ? 'Not watched' : '✓ Watched'}
               onAction={() => void api.player.setWatched(e.path, !P.isWatched(e.path), inf?.duration ?? 0)}>
             <button onClick={() => onIndex(i)} data-up-next={e.name} data-now-playing={now || undefined}
               className={`w-full flex gap-2.5 p-1.5 rounded-lg text-left ${now ? 'bg-accent-soft' : 'bg-bg hover:bg-panel-2'}`} title={e.name}>
@@ -135,8 +172,10 @@ export function WatchPage({ items, index, infos, title, active, playlist, onInde
               </div>
             </button>
             </SwipeRow>
+            </div>
           );
         })}
+        </div>
       </div>
     </div>
   );

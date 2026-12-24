@@ -12,6 +12,33 @@ import { FFMPEG_DIR } from './make-media.mjs';
 const ffmpeg = path.join(FFMPEG_DIR, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
 const skip = !fs.existsSync(ffmpeg) && 'FFmpeg not set up (npm run setup:engine)';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clearup-vdupes-'));
+const KEEP = await load('dupes/video-match');
+test('1.2.5 (PIX-21): the best quality is kept, then the starred copy; else they are alike', () => {
+  const v = (height, size, o = {}) => ({ path: o.path ?? 'C:/v.mp4', size, duration: 100, width: height * 2, height, ...o });
+  assert.deepEqual(KEEP.bestOf([v(480, 900, { stars: 5 }), v(1080, 500)], [0, 1]), { keep: 1, why: 'quality' });
+  assert.deepEqual(KEEP.bestOf([v(720, 500), v(720, 800), v(480, 900)], [0, 1, 2]), { keep: 1, why: 'quality' });
+  assert.deepEqual(KEEP.bestOf([v(720, 800), v(720, 780, { stars: 3 })], [0, 1]), { keep: 1, why: 'starred' });
+  assert.deepEqual(KEEP.bestOf([v(720, 800, { path: 'attic://x/v.mp4', mtime: 1 }), v(720, 800, { mtime: 9 }), v(720, 800, { mtime: 5 })], [0, 1, 2]), { keep: 2, why: 'alike' });
+  // A mirrored copy with a bigger picture: you choose.
+  const crop = { a: 0, b: 1, ratio: 1, rel: { kind: 'same', how: { view: 'cropB', speed: 1 } } };
+  assert.equal(KEEP.planDupes([v(480, 500), v(1080, 900)], [crop], []).same[0].keep, null);
+  assert.equal(KEEP.planDupes([v(480, 500), v(480, 900)], [crop], []).same[0].keep, 0);
+});
+
+test('1.2.5 (PIX-21): stopping while a video is read gives no fingerprint', { skip, timeout: 60000 }, async () => {
+  const { fingerprint, setFfmpegDir } = await load('dupes/fingerprint');
+  setFfmpegDir(FFMPEG_DIR);
+  const f = path.join(tmp, 'long.mkv');
+  ff('-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-t', '60', '-c:v', 'mpeg4', '-q:v', '3', f);
+  const signal = {};
+  const reading = fingerprint(f, signal);
+  while (!signal.kill) await new Promise(r => setTimeout(r, 5));
+  await new Promise(r => setTimeout(r, 150));
+  signal.kill();
+  await assert.rejects(reading, /Stopped/);
+  fs.rmSync(f);
+});
+
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const ff = (...args) => { try { return execFileSync(ffmpeg, ["-v", "error", "-y", ...args], { stdio: "pipe" }); } catch (e) { throw new Error(`ffmpeg ${args.join(" ")}: ${e.stderr}`); } };
@@ -61,7 +88,7 @@ test('the same video renamed, smaller, mirrored, cropped, with black bars or fas
   const clips = plan.same.find(x => x.members.length === 2);
   assert.deepEqual(clips.members.map(name).sort(), ['trip clip mirrored.mp4', 'trip clip.mp4'], 'the piece and its mirrored copy are the same video');
   assert.deepEqual(g.members.map(name).sort(), ['trip copy renamed.mp4', 'trip cropped.mp4', 'trip fast.mp4', 'trip letterbox.mp4', 'trip mirrored.mp4', 'trip small.mp4', 'trip.mp4']);
-  assert.equal(g.keep, null, 'copies of the same quality, mirrored, cropped or faster: you choose');
+  assert.ok(['trip.mp4', 'trip copy renamed.mp4', 'trip letterbox.mp4'].includes(name(g.keep)), `an unchanged copy of the best quality is suggested, not ${name(g.keep)}`);
   assert.equal(g.exact, false);
   const noteOf = n => g.notes[files.indexOf(n)] ?? [];
   assert.ok(noteOf('trip mirrored.mp4').includes('Mirrored'), JSON.stringify(Object.fromEntries(Object.entries(g.notes).map(([i, v]) => [name(Number(i)), v]))));

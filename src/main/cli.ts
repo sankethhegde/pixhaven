@@ -172,7 +172,7 @@ async function organize(pos: string[], opt: Record<string, string | true>): Prom
 async function undo(pos: string[]): Promise<number> {
   const root = folderArg(pos);
   const fid = folderId(getDb(), root, false);
-  const last = fid == null ? undefined : getDb().prepare("SELECT id, kind FROM sorts WHERE folder_id = ? AND state IN ('done', 'applying', 'failed') ORDER BY id DESC").get(fid) as { id: number; kind: string } | undefined;
+  const last = fid == null ? undefined : getDb().prepare("SELECT id, kind FROM sorts WHERE folder_id = ? AND kind != 'learn' AND state IN ('done', 'applying', 'failed') ORDER BY id DESC").get(fid) as { id: number; kind: string } | undefined;
   if (!last) { out('Nothing to undo in this folder.'); return 0; }
   const r = await sort.undoSortJob(last.id, { apply: p => progress('Undoing', p.done, p.total) });
   out(`Undid the last ${last.kind === 'people' ? 'sort by person' : 'tidy-up'}: ${r.restored} change(s) reversed.`);

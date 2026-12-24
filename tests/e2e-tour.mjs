@@ -43,7 +43,7 @@ export default async function run(win, app) {
     for (const theme of ['dark', 'light']) {
       await js(`window.clearup.setSettings({ theme: '${theme}' })`);
       await sleep(800);
-      for (const page of ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Wallpapers', 'Video editor', 'Upscale', 'Image Generator', 'Sort by person', 'Tidy up', 'Settings']) {
+      for (const page of ['Home', 'Library', 'Photos', 'Videos', 'Attic', 'Wallpapers', 'Video editor', 'Upscale', 'Sort by person', 'Tidy up', 'Settings']) {
         await nav(page);
         if (page === 'Library') { await js(`window.__clearupLibrary(${JSON.stringify(M)})`); await sleep(2500); }
         if (page === 'Videos') await sleep(1500);
