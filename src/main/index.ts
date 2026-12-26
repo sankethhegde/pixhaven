@@ -19,6 +19,7 @@ import * as library from './library-service';
 import * as player from './player-service';
 import * as tags from './tags-service';
 import * as watch from './watch-service';
+import { guardWindow } from './window-guard';
 import * as portfolio from './portfolio-service';
 import * as privacy from './privacy';
 import * as wallpaper from './wallpaper-service';
@@ -68,9 +69,10 @@ const send = (channel: string, payload: unknown) => { if (win && !win.isDestroye
 /** "--sort <folder>" comes from the Explorer right-click menu (installed by the setup program). */
 const sortArg = (argv: string[]) => { const i = argv.indexOf('--sort'); return i >= 0 && argv[i + 1] ? argv[i + 1] : null; };
 let pendingSort = sortArg(process.argv);
+let guard: ReturnType<typeof guardWindow> | null = null;      // 1.2.6: sees to it that the window opens
 
-function createWindow(): void {
-  win = new BrowserWindow({
+function createWindow(attempt = 0): BrowserWindow {
+  const made = win = new BrowserWindow({
     width: 1240, height: 820, minWidth: 920, minHeight: 640,
     title: 'PixHaven', show: false, autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#f6f7f9',
@@ -78,7 +80,6 @@ function createWindow(): void {
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true },
   });
   win.setMenu(null);
-  win.once('ready-to-show', () => win?.show());
   // Links open in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -89,6 +90,8 @@ function createWindow(): void {
   if (!app.isPackaged) {
     win.webContents.on('before-input-event', (_e, input) => { if (input.key === 'F12') win?.webContents.toggleDevTools(); });
   }
+  // Dev-only: windows that never load, as a stuck page process looks (tests/e2e-126.mjs).
+  if (!app.isPackaged && attempt < Number(process.env.CLEARUP_TEST_STUCK ?? 0)) return made;
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else win.loadFile(path.join(__dirname, '../renderer/index.html'));
   // Dev-only: CLEARUP_E2E=<script> drives the UI for automated end-to-end checks (tests/e2e*.mjs).
@@ -98,12 +101,22 @@ function createWindow(): void {
       import(pathToFileURL(process.env.CLEARUP_E2E!).href).then(m => m.default(w, app)).catch(e => { log('error', 'e2e', e); app.exit(1); });
     });
   }
+  return made;
+}
+
+/** 1.2.6: the window did not open after three attempts: PixHaven starts again by itself, once. */
+function restartOnce(): void {
+  if (process.argv.includes('--window-retry')) {
+    dialog.showErrorBox('PixHaven could not open its window', 'Please restart the computer and open PixHaven again. Your photos, videos and labels are not affected.');
+    app.exit(1);
+    return;
+  }
+  app.relaunch({ args: [...process.argv.slice(1), '--window-retry'] });
+  app.quit();
 }
 
 app.on('second-instance', (_e, argv) => {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.focus();
+  guard?.wake();
   const folder = sortArg(argv);
   if (folder) send('open:sort', folder);
 });
@@ -270,7 +283,8 @@ app.whenReady().then(async () => {
   // 0.7: labels are kept in the files from now on — the ones already given go in once, in the background.
   if (writeTurnedOn && !process.argv.includes('--selftest')) setTimeout(() => { const n = tags.setWriteToFiles(true); log('info', `Writing labels into files switched on: ${n} file(s) queued`); }, 15_000);
 
-  createWindow();
+  // 1.2.6: watched folders are looked at once the window is open: that work can keep the main process and a disk busy.
+  guard = guardWindow({ make: createWindow, shown: () => watch.start(), giveUp: restartOnce, log: t => log('info', t), limit: process.env.CLEARUP_TEST_STUCK ? 4 : undefined });
   // 1.2.0: time in PixHaven for the Home dashboard (window in front, computer in use).
   stats.startClock(() => !!win && !win.isDestroyed() && win.isVisible() && win.isFocused() && !win.isMinimized() && powerMonitor.getSystemIdleTime() < stats.awayAfter);
   queue.onChange(items => send('queue:update', items));

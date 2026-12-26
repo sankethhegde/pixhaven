@@ -321,6 +321,15 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   the video. Only what is shown changes. It needs the picture readable from WebGL, so `clearup://media|stream`
   answers carry `Access-Control-Allow-Origin` (scheme `corsEnabled`) and the player's `<video>` is `crossOrigin`.
   `components/ClearView.tsx`.
+- **The window always opens (1.2.6):** `window-guard.ts` shows the window when its page has loaded or painted. A window that
+  does neither for 20 s is replaced (then after 40 s), and after three tries PixHaven starts itself again once. Opening
+  PixHaven while it runs always brings its window up. Why a page process once never started is not known.
+- **Whole and external drives (1.2.6):** a drive's own entry (X:\ is its own parent) counted as a subfolder that was gone, so a
+  change at the top of a drive dropped the whole drive from `index.db`. Fixed. A drive that goes away during a pass is
+  offline, not empty; folders that can't be read just now keep what is known of them.
+- **Lighter folder checks (1.2.6):** `rootOf` no longer counts every file for each folder read, and a folder gone is looked up by
+  index range instead of three table scans. Watching starts once the window is open (`watch.start`). "Many changes at
+  once" makes one check for all of them, at most a tenth of the time, and none while a full pass is due.
 - **People lists without freezes (1.2.5, PIX-14, PIX-15):** the Photos people list and "People in this video" read faces.db on
   the main thread. Counting now runs in `faces/known-worker.ts`; the last answer is kept in `facedata/known.json`, shown
   at once and followed by `photos:known` when the new count differs. Hidden folders are taken out of both.

@@ -297,7 +297,7 @@ test('1.1.3: code projects (folders with .git) are left out: their test videos a
   // What an earlier version indexed inside a project is cleaned at start.
   const stray = path.join(root, 'Code', 'attic', 'fixtures', 'clip.mp4');
   ix.db.prepare('INSERT INTO files (path, root, dir, name, kind, size, mtime, gen) VALUES (?, ?, ?, ?, ?, ?, ?, 0)').run(stray, id, path.dirname(stray), 'clip.mp4', 'video', 2048, 1);
-  assert.deepEqual(ix.purgeProjects(), [stray]);
+  assert.deepEqual(await ix.purgeProjects(), [stray]);
   assert.deepEqual(ix.query({ kind: 'video' }).items.map(e => e.name), ['holiday.mp4']);
   ix.close();
 });
@@ -323,4 +323,66 @@ test('1.1.4: watched = played to the end; a rewatch counts as not watched once a
   s.setWatched('C:\Videos\never.mp4', true, 50);
   assert.ok(s.watchedPaths().includes('C:\Videos\never.mp4'), 'a video never played can be marked as watched');
   s.close();
+});
+
+// ---- 1.2.6: whole drives and external drives ----
+const { asDrive } = await import('./drive-letter.mjs');
+const winOnly = process.platform !== 'win32' && 'drive letters are Windows only';
+
+test('1.2.6: a whole drive keeps its list when something changes at its top', { skip: winOnly }, async () => {
+  const dir = path.join(tmp, 'drive1');
+  put(path.join(dir, 'a.jpg')); put(path.join(dir, 'Trips', 'b.mp4')); put(path.join(dir, 'Trips', 'Day 1', 'c.jpg')); put(path.join(dir, 'Old', 'd.jpg'));
+  const drive = asDrive(dir);
+  const ix = new MediaIndex(path.join(tmp, 'idx-drive1', 'index.db'));
+  try {
+    const id = ix.addRoot(drive.root);
+    assert.equal(await ix.scan(id), 'done');
+    assert.equal(ix.root(id).files, 4);
+    put(path.join(dir, 'new.jpg'));
+    let c = await ix.rescanDir(drive.root);
+    assert.deepEqual([c.added.length, c.removed.length, ix.root(id).files], [1, 0, 5], 'the new photo is added and nothing is dropped');
+    // What is really gone still goes.
+    fs.rmSync(path.join(dir, 'Trips'), { recursive: true });
+    c = await ix.rescanDir(drive.root);
+    assert.deepEqual([c.removed.length, ix.root(id).files], [2, 3]);
+    assert.equal(await ix.scan(id), 'done');
+    assert.equal(ix.root(id).files, 3);
+  } finally { ix.close(); drive.off(); }
+});
+
+test('1.2.6: an external drive unplugged (also in the middle of a pass) keeps its list, and is complete again when it is back', { skip: winOnly }, async () => {
+  const dir = path.join(tmp, 'drive2');
+  for (let i = 0; i < 12; i++) put(path.join(dir, `F${i}`, 'p.jpg'));
+  let drive = asDrive(dir);
+  const ix = new MediaIndex(path.join(tmp, 'idx-drive2', 'index.db'));
+  try {
+    const root = drive.root, id = ix.addRoot(root);
+    await ix.scan(id);
+    assert.equal(ix.root(id).files, 12);
+    let n = 0;
+    const r = await ix.scan(id, { gate: async () => { if (++n === 5) drive.off(); } });
+    assert.deepEqual([r, ix.root(id).files, ix.root(id).offline], ['offline', 12, 1]);
+    // Changes reported for it while it is away.
+    assert.equal((await ix.rescanDir(root)).removed.length, 0);
+    assert.equal((await ix.rescanDir(path.join(root, 'F3'))).removed.length, 0);
+    assert.equal(ix.root(id).files, 12);
+    drive = asDrive(dir);
+    assert.equal(drive.root, root);
+    fs.rmSync(path.join(dir, 'F1'), { recursive: true });
+    assert.equal(await ix.scan(id), 'done');
+    assert.deepEqual([ix.root(id).files, ix.root(id).offline], [11, 0], 'the one deleted meanwhile is gone');
+  } finally { ix.close(); drive.off(); }
+});
+
+test('1.2.6: only what is inside a folder is forgotten with it (names that start the same stay)', async () => {
+  const root = path.join(tmp, 'Names');
+  for (const d of ['Goa', 'Goa 2024', 'Goa-2', 'goa]x', path.join('Goa', 'Day 1')]) put(path.join(root, d, 'x.jpg'));
+  const ix = new MediaIndex(path.join(tmp, 'idx-names', 'index.db'));
+  const id = ix.addRoot(root);
+  await ix.scan(id);
+  fs.rmSync(path.join(root, 'Goa'), { recursive: true });
+  const c = await ix.rescanDir(root);
+  assert.equal(c.removed.length, 2);
+  assert.equal(ix.root(id).files, 3);
+  ix.close();
 });

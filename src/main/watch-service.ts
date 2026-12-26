@@ -42,30 +42,36 @@ export function init(status: (s: WatchedFolder[]) => void, change: (c: WatchChan
   const ix = idx();
   // The settings list is the truth; the index follows it (it is only a cache).
   for (const r of ix.roots()) if (!folders().some(f => key(f) === key(r.path))) ix.removeRoot(r.path);
+  for (const f of folders()) ix.addRoot(f);
+}
+
+/**
+ * 1.2.6: the work on the watched folders, called once the window is open (it used to come first: on external drives that
+ * were asleep PixHaven stood still for many seconds before it had a window).
+ */
+let started = false;
+export function start(): void {
+  if (started || closing) return;
+  started = true;
+  const ix = idx();
   // 1.0.9: what change storms put into the index from skipped parts (AppData…) goes.
   try { const n = ix.purgeSkipped(getSettings().library.showSystem); if (n) log('info', `Removed ${n} file(s) indexed from system and app folders`); } catch (e) { log('warn', 'Cleaning the index failed', e); }
-  // 1.1.3: test videos inside code projects (folders with .git) indexed by earlier versions go.
-  try {
-    const gone = ix.purgeProjects();
-    if (gone.length) {
-      log('info', `Removed ${gone.length} file(s) inside code projects from Videos`);
-      setTimeout(() => sendChange({ dirs: [...new Set(gone.map(p => path.dirname(p)))], added: 0, removed: gone.length, relinked: 0 }), 3000);
-    }
-  } catch (e) { log('warn', 'Cleaning code projects from the index failed', e); }
-  // 1.0.14: TypeScript code indexed as ".ts video" by earlier versions goes (in the background: it reads each .ts).
-  void ix.purgeTsCode().then(gone => {
+  const went = (what: string) => (gone: string[]) => {
     if (!gone.length) return;
-    log('info', `Removed ${gone.length} TypeScript code file(s) that were listed as videos`);
+    log('info', `Removed ${gone.length} ${what}`);
     sendChange({ dirs: [...new Set(gone.map(p => path.dirname(p)))], added: 0, removed: gone.length, relinked: 0 });
-  }).catch(e => log('warn', 'Cleaning code files from the index failed', e));
-  for (const f of folders()) ix.addRoot(f);
+  };
+  // 1.1.3: test videos inside code projects (folders with .git) indexed by earlier versions go.
+  void ix.purgeProjects().then(went('file(s) inside code projects from Videos')).catch(e => { if (!closing) log('warn', 'Cleaning code projects from the index failed', e); });
+  // 1.0.14: TypeScript code indexed as ".ts video" by earlier versions goes (in the background: it reads each .ts).
+  void ix.purgeTsCode().then(went('TypeScript code file(s) that were listed as videos')).catch(e => { if (!closing) log('warn', 'Cleaning code files from the index failed', e); });
   if (enabled) for (const f of folders()) {
     fullScan.add(f);     // a quick check at every start finds what changed while PixHaven was closed (or resumes)
     startWatch(f);
   }
   // Start quietly a few seconds after the window opens.
   setTimeout(() => void pump(), app.isPackaged ? 8000 : 1500);
-  setInterval(checkOffline, 30_000);
+  setInterval(() => void checkOffline(), 30_000);
   setInterval(dailyPass, 5 * 60_000).unref();
 }
 
@@ -76,7 +82,7 @@ export function init(status: (s: WatchedFolder[]) => void, change: (c: WatchChan
 export function setEnabled(on: boolean): void {
   if (on === enabled) return;
   enabled = on;
-  if (!index) return;
+  if (!index || !started) return;
   if (!on) {
     abort?.abort();
     for (const w of watchers.values()) w.close();
@@ -103,9 +109,9 @@ export function close(): void {
 // ---------- status ----------
 
 export function status(): WatchedFolder[] {
-  const ix = idx();
+  const all = idx().roots();                 // once: it counts the files of each
   return folders().map(f => {
-    const r = ix.rootOf(f);
+    const r = all.find(x => key(x.path) === key(f));
     const indexing = running !== null && key(running) === key(f);
     const state: WatchedFolder['state'] = r?.offline ? 'offline' : indexing ? (pausedBy.size ? 'paused' : 'indexing') : (fullScan.has(f) || r?.scanning || !r?.last_scan) ? 'waiting' : 'ready';
     return { path: f, files: r?.files ?? 0, state, scanned: progress.get(key(f)) ?? 0, lastScan: r?.last_scan ?? null, live: live.get(key(f)) ?? false };
@@ -176,7 +182,7 @@ const gate = () => (pausedBy.size ? new Promise<void>(r => { resume = r; abort?.
 // ---------- indexing passes ----------
 
 async function pump(): Promise<void> {
-  if (running || closing || !enabled) return;
+  if (running || closing || !enabled || !started) return;
   for (;;) {
     const f = folders().find(x => fullScan.has(x));
     if (!f || closing) break;
@@ -199,12 +205,13 @@ async function pump(): Promise<void> {
     // "stopped" = aborted by remove() (no longer listed), re-index (listed again: starts over) or quitting.
     if (result !== 'stopped') fullScan.delete(f);
     if (result === 'done') {
-      log('info', `Indexed ${f}: ${idx().rootOf(f)?.files ?? 0} photos and videos in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      log('info', `Indexed ${f}: ${idx().root(r.id)?.files ?? 0} photos and videos in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       // Labelled files that went missing may be somewhere in here now.
       const n = await tags.relinkFromIndex(sz => idx().bySize(sz)).catch(() => 0);
       if (n) sendChange({ dirs: [], added: 0, removed: 0, relinked: n });
       if (!watchers.has(key(f))) startWatch(f);
     }
+    if (again.delete(key(f))) overflow(f);       // changes were lost while it was read: its folders are looked at once more
     pushStatus();
   }
   pushStatus();
@@ -250,7 +257,7 @@ function startWatch(f: string): void {
       if (!name) { overflow(f); return; }                         // too many changes at once: walk again (now and then)
       const n = name.toString();
       // The watched folder itself was renamed or deleted (Windows then reports its full path).
-      if (path.isAbsolute(n) || n.startsWith('\\\\?\\')) { setTimeout(checkOffline, 500); return; }
+      if (path.isAbsolute(n) || n.startsWith('\\\\?\\')) { setTimeout(() => void checkOffline(), 500); return; }
       const d = path.dirname(path.join(f, n));
       // 1.0.9: a change in a part never indexed (AppData, Program Files, .git…) is not ours to read. With a whole drive
       // watched, a browser's cache and Temp change all the time: reading them kept PixHaven busy and "Not Responding".
@@ -281,19 +288,27 @@ function startWatch(f: string): void {
  * the folders that hold photos or videos are read again (seconds), at most every 2 minutes; a full walk, for new
  * folders Windows' report missed, waits for the daily pass (plugged in, and nobody using the laptop).
  */
-const lastOverflow = new Map<string, number>();
+const nextCheck = new Map<string, number>();              // 1.2.6: not before this time
+const waiting = new Map<string, NodeJS.Timeout>();
+const again = new Set<string>();
 const needsFull = new Set<string>();
 function overflow(f: string): void {
   needsFull.add(key(f));
-  const t = lastOverflow.get(key(f)) ?? 0;
-  if (Date.now() - t < 2 * 60_000) return;
-  lastOverflow.set(key(f), Date.now());
-  const dirs = idx().mediaDirs(f);
-  log('info', `Many changes at once in ${f}: checking the ${dirs.length} folder(s) with photos and videos again`);
-  for (const d of dirs) dirty.add(d);
-  dirty.add(f);
-  if (dirtyTimer) clearTimeout(dirtyTimer);
-  dirtyTimer = setTimeout(() => void flushDirty(), 5000);
+  // 1.2.6: a full walk that is still to come covers it; one under way is followed by one check.
+  if (running !== null && key(running) === key(f)) { again.add(key(f)); return; }
+  if (fullScan.has(f) || waiting.has(key(f))) return;
+  // While files keep changing (a big copy or move): one check for all of it, at most every 2 minutes and never more
+  // than a tenth of the time.
+  waiting.set(key(f), setTimeout(() => {
+    waiting.delete(key(f));
+    if (closing || !enabled || !watchers.has(key(f)) || fullScan.has(f)) return;
+    nextCheck.set(key(f), Date.now() + 2 * 60_000);
+    const dirs = idx().mediaDirs(f);
+    log('info', `Many changes at once in ${f}: checking the ${dirs.length} folder(s) with photos and videos again`);
+    for (const d of dirs) dirty.add(d);
+    dirty.add(f);
+    void flushDirty().then(ms => nextCheck.set(key(f), Date.now() + Math.max(2 * 60_000, 10 * ms)));
+  }, Math.max(5000, (nextCheck.get(key(f)) ?? 0) - Date.now())));
 }
 const lastFull = new Map<string, number>();
 /** Once a day, when plugged in and the laptop has not been used for 5 minutes: a full walk of what lost track. */
@@ -309,8 +324,17 @@ function dailyPass(): void {
   void pump();
 }
 
-async function flushDirty(): Promise<void> {
+let flushing: Promise<unknown> = Promise.resolve();
+/** Reads the changed folders again, one round after the other. Returns how long it took. */
+function flushDirty(): Promise<number> {
+  if (dirtyTimer) clearTimeout(dirtyTimer);
   dirtyTimer = null;
+  const mine = flushing.then(async () => { const t0 = Date.now(); await readDirty(); return Date.now() - t0; });
+  flushing = mine.catch(() => {});
+  return mine.catch(e => { if (!closing) log('warn', 'Re-reading changed folders failed', e); return 0; });
+}
+
+async function readDirty(): Promise<void> {
   if (!enabled) { dirty.clear(); return; }
   const list = [...dirty];
   dirty.clear();
@@ -334,13 +358,14 @@ async function flushDirty(): Promise<void> {
   pushStatus();
 }
 
-function checkOffline(): void {
-  const ix = idx();
+async function checkOffline(): Promise<void> {
   for (const f of folders()) {
-    const r = ix.rootOf(f);
+    if (!enabled || closing) break;
+    // 1.2.6: not waited for on the main thread: an external drive that is asleep takes seconds to answer.
+    const there = await fs.promises.access(f).then(() => true, () => false);
+    if (closing) return;
+    const ix = idx(), r = ix.rootOf(f);
     if (!r) continue;
-    const there = fs.existsSync(f);
-    if (!enabled) continue;
     if (r.offline && there) {             // drive plugged back in
       ix.setOffline(r.id, false);
       fullScan.add(f);

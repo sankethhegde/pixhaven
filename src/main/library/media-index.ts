@@ -20,6 +20,7 @@ const same = (a: string, b: string) => (IS_WIN ? a.toLowerCase() === b.toLowerCa
 
 export interface FileRef { path: string; size: number; mtime: number }
 export interface RootRow { id: number; path: string; gen: number; scanning: number; last_scan: number | null; offline: number; files: number; pending: number }
+export type RootInfo = Omit<RootRow, 'files' | 'pending'>;
 export interface DirChange { added: FileRef[]; removed: string[] }
 export interface ScanControl {
   signal?: AbortSignal;
@@ -29,6 +30,8 @@ export interface ScanControl {
   onProgress?: (scanned: number) => void;
   onChange?: (dir: string, c: DirChange) => void | Promise<void>;
 }
+
+const there = (p: string) => fs.promises.access(p).then(() => true, () => false);
 
 /** Is `p` the folder `dir` or inside it? */
 export function isInside(p: string, dir: string): boolean {
@@ -96,7 +99,15 @@ export class MediaIndex {
       (SELECT COUNT(*) FROM pending p WHERE p.root = r.id) AS pending FROM roots r ORDER BY r.path`).all() as unknown as RootRow[];
   }
   root(id: number): RootRow | undefined { return this.roots().find(r => r.id === id); }
-  rootOf(p: string): RootRow | undefined { return this.roots().find(r => isInside(p, r.path)); }
+  /** 1.2.6: without counting the files of every watched folder: this is asked for each folder read, and the counting
+   * (tens of thousands of rows each time) kept the main process busy for minutes. */
+  rootOf(p: string): RootInfo | undefined { return this.rootRows().find(r => isInside(p, r.path)); }
+  private rootRows(): RootInfo[] { return this.db.prepare('SELECT * FROM roots ORDER BY path').all() as unknown as RootInfo[]; }
+  /** The folders below `dir` as an index range (both ends excluded): the separator is followed by the next character. */
+  private below(dir: string): [string, string] {
+    const d = dir.replace(/[\\/]+$/, '');
+    return [d + path.sep, d + String.fromCharCode(path.sep.charCodeAt(0) + 1)];
+  }
 
   addRoot(dir: string): number {
     const row = this.db.prepare('SELECT id FROM roots WHERE path = ?').get(dir) as { id: number } | undefined;
@@ -145,6 +156,7 @@ export class MediaIndex {
     }
     const next = this.db.prepare('SELECT dir FROM pending WHERE root = ? LIMIT 1');
     let scanned = 0;
+    const unread: string[] = [];
     for (;;) {
       if (ctl.signal?.aborted) return 'stopped';
       await ctl.gate?.();
@@ -152,6 +164,8 @@ export class MediaIndex {
       const row = next.get(id) as { dir: string } | undefined;
       if (!row) break;
       const res = await this.readDir(row.dir, ctl.showSystem ?? false);
+      // 1.2.6: there but not readable just now: what is known of it is kept.
+      if (!res && await there(row.dir)) unread.push(row.dir);
       this.tx(() => {
         this.db.prepare('DELETE FROM pending WHERE root = ? AND dir = ?').run(id, row.dir);
         if (res) {
@@ -166,6 +180,15 @@ export class MediaIndex {
         if (res.added.length) await ctl.onChange?.(row.dir, { added: res.added, removed: [] });
       }
     }
+    // 1.2.6: the drive went away during the pass (unplugged, asleep): nothing is forgotten; it starts over when it is back.
+    if (!(await fs.promises.readdir(r.path).then(() => true, () => false))) { this.restart(id); this.setOffline(id, true); return 'offline'; }
+    if (unread.length) this.tx(() => {
+      for (const d of unread) {
+        const [a, b] = this.below(d);
+        this.db.prepare('UPDATE files SET gen = ? WHERE root = ? AND (dir = ? OR (dir > ? AND dir < ?))').run(gen, id, d, a, b);
+        this.db.prepare('UPDATE dirs SET gen = ? WHERE root = ? AND (path = ? OR (path > ? AND path < ?))').run(gen, id, d, a, b);
+      }
+    });
     // Anything with an older generation was not seen in this pass: deleted while nobody was watching.
     const gone = (this.db.prepare('SELECT path FROM files WHERE root = ? AND gen < ?').all(id, gen) as { path: string }[]).map(x => x.path);
     this.tx(() => {
@@ -183,7 +206,7 @@ export class MediaIndex {
     try { list = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return null; }
     // 1.1.3: a code project (it has a .git folder) is not walked: its test videos are not your videos. (A watched folder
     // that is itself a project is walked.)
-    if (list.some(d => d.name === '.git') && !this.roots().some(r => same(r.path, dir))) list = [];
+    if (list.some(d => d.name === '.git') && !this.rootRows().some(r => same(r.path, dir))) list = [];
     const subdirs: string[] = [];
     let media: fs.Dirent[] = [];
     for (const d of list) {
@@ -228,18 +251,23 @@ export class MediaIndex {
     // 1.0.9: only folders the index knows (or new ones right inside a known one). An unknown folder deep in a part
     // never walked used to be read "all the way down" on every change.
     if (!same(dir, r.path) && !this.knowsDir(dir) && !this.knowsDir(path.dirname(dir))) return out;
-    if (this.inProject(dir, r.path)) return out;   // 1.1.3: inside a code project
+    if (await this.inProject(dir, r.path)) return out;   // 1.1.3: inside a code project
     const res = await this.readDir(dir, showSystem);
     if (!res) {
       // The folder itself is gone (deleted or moved away): forget it and everything below.
-      if (!fs.existsSync(dir)) out.removed.push(...this.forgetTree(dir));
+      // 1.2.6: not when it is the whole watched folder or its drive that is away: that one is offline, not deleted.
+      if (!same(dir, r.path) && !(await there(dir)) && await there(r.path)) for (const p of this.forgetTree(dir)) out.removed.push(p);
       return out;
     }
     const gen = Math.max(1, r.gen);
-    const knownSubs = (this.db.prepare('SELECT path FROM dirs WHERE parent = ?').all(dir) as { path: string }[]).map(x => x.path);
-    const isNew = (d: string) => !knownSubs.some(k => same(k, d));
-    const fresh = res.subdirs.filter(isNew);
-    const vanished = knownSubs.filter(k => !res.subdirs.some(d => same(d, k)));
+    const knownSubs = (this.db.prepare('SELECT path FROM dirs WHERE parent = ?').all(dir) as { path: string }[]).map(x => x.path)
+      // 1.2.6: the folder above a drive (X:\) is that drive itself: it looked like a subfolder that was gone, and the
+      // whole drive was dropped from the index each time.
+      .filter(k => !same(k, dir));
+    const k = (p: string) => (IS_WIN ? p.toLowerCase() : p);
+    const had = new Set(knownSubs.map(k)), has = new Set(res.subdirs.map(k));
+    const fresh = res.subdirs.filter(d => !had.has(k(d)));
+    const vanished = knownSubs.filter(d => !has.has(k(d)));
     this.tx(() => this.apply(r.id, gen, dir, res, true));
     for (const a of res.added) out.added.push(a);          // (not push(...): a huge list overflows the call stack)
     for (const p of res.removed) out.removed.push(p);
@@ -262,7 +290,7 @@ export class MediaIndex {
   /** 1.0.9: drops what earlier versions indexed inside skipped parts of a watched folder (from the change storms). */
   purgeSkipped(showSystem: boolean): number {
     let n = 0;
-    for (const r of this.roots()) {
+    for (const r of this.rootRows()) {
       const bad = (this.db.prepare('SELECT path FROM dirs WHERE root = ?').all(r.id) as { path: string }[]).map(x => x.path).filter(d => inSkipped(d, r.path, showSystem));
       if (!bad.length) continue;
       this.tx(() => {
@@ -284,13 +312,12 @@ export class MediaIndex {
 
   /** Removes a folder and everything below it from the index; returns the files removed. */
   private forgetTree(dir: string): string[] {
-    const pre = dir.replace(/[\\/]+$/, '') + path.sep;
-    const n = pre.length;
-    const cmp = IS_WIN ? 'COLLATE NOCASE' : '';
-    const gone = (this.db.prepare(`SELECT path FROM files WHERE dir = ? OR substr(dir, 1, ?) = ? ${cmp}`).all(dir, n, pre) as { path: string }[]).map(x => x.path);
+    // 1.2.6: looked up by range in the index of folders (it read the whole table three times for each folder gone).
+    const [a, b] = this.below(dir);
+    const gone = (this.db.prepare('SELECT path FROM files WHERE dir = ? OR (dir > ? AND dir < ?)').all(dir, a, b) as { path: string }[]).map(x => x.path);
     this.tx(() => {
-      this.db.prepare(`DELETE FROM files WHERE dir = ? OR substr(dir, 1, ?) = ? ${cmp}`).run(dir, n, pre);
-      this.db.prepare(`DELETE FROM dirs WHERE path = ? OR substr(path, 1, ?) = ? ${cmp}`).run(dir, n, pre);
+      this.db.prepare('DELETE FROM files WHERE dir = ? OR (dir > ? AND dir < ?)').run(dir, a, b);
+      this.db.prepare('DELETE FROM dirs WHERE path = ? OR (path > ? AND path < ?)').run(dir, a, b);
     });
     return gone;
   }
@@ -353,10 +380,10 @@ export class MediaIndex {
    * deep inside one; answers kept 10 minutes.
    */
   private projectCache = new Map<string, { at: number; yes: boolean }>();
-  inProject(dir: string, root: string): boolean {
+  async inProject(dir: string, root: string): Promise<boolean> {
     for (let d = dir; !same(d, root) && isInside(d, root); d = path.dirname(d)) {
       const c = this.projectCache.get(d);
-      const yes = c && Date.now() - c.at < 600_000 ? c.yes : fs.existsSync(path.join(d, '.git'));
+      const yes = c && Date.now() - c.at < 600_000 ? c.yes : await there(path.join(d, '.git'));
       if (!c || c.yes !== yes) this.projectCache.set(d, { at: Date.now(), yes });
       if (yes) return true;
       if (path.dirname(d) === d) break;
@@ -365,10 +392,11 @@ export class MediaIndex {
   }
 
   /** 1.1.3: photos and videos indexed by earlier versions inside code projects go. Returns those removed. */
-  purgeProjects(): string[] {
+  async purgeProjects(): Promise<string[]> {
     const gone: string[] = [];
-    for (const r of this.roots()) {
-      const bad = this.mediaDirs(r.path).filter(d => !same(d, r.path) && this.inProject(d, r.path));
+    for (const r of this.rootRows()) {
+      const bad: string[] = [];
+      for (const d of this.mediaDirs(r.path)) if (!same(d, r.path) && await this.inProject(d, r.path)) bad.push(d);
       if (!bad.length) continue;
       this.tx(() => {
         const list = this.db.prepare('SELECT path FROM files WHERE dir = ?'), del = this.db.prepare('DELETE FROM files WHERE dir = ?');
