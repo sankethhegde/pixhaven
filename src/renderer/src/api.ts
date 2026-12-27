@@ -154,6 +154,9 @@ interface PhotosApi {
   match(folderIds: number[]): Promise<CombineMatch>;
   combineEstimate(req: CombineRequest): Promise<CombineEstimate>;
   combine(req: CombineRequest): Promise<CombineResult>;
+  mixups(fid: number): Promise<import('@shared/types').MixCheck>;        // 1.2.7 PIX-24
+  mixDismiss(key: string): Promise<void>;
+  mixMove(fid: number, picks: import('@shared/types').MixPick[] | null): Promise<import('@shared/types').MixApplyResult>;
   mergeSuggest(pid: number): Promise<MergePlan>;
   merge(pid: number, moves: { imageId: number; to: number }[] | null, all: number | null): Promise<MergeResult>;
 }
@@ -214,6 +217,7 @@ interface Api {
   onUpdate(cb: (u: UpdateStatus) => void): Off;
   onSortProgress(cb: (p: ScanProgress) => void): Off;
   onSortScanned(cb: (r: { folderId: number; cancelled?: boolean; learned?: LearnResult }) => void): Off;
+  onMixProgress(cb: (p: { done: number; total: number }) => void): Off;   // 1.2.7
   onKnownFolders(cb: (k: KnownFolder[]) => void): Off;   // 1.2.5: the Photos list, counted again in the background
   onApplyProgress(cb: (p: ApplyProgress) => void): Off;
   onCombineProgress(cb: (p: CombineProgress) => void): Off;
@@ -272,6 +276,8 @@ interface Api {
     setDir(dir: string | null): Promise<import('@shared/types').PortfolioStatus>;
     setFolder(id: string, path: string | null): Promise<import('@shared/types').PortfolioStatus>;
     match(labels: string[]): Promise<import('@shared/types').PortfolioPerson[]>;
+    sendPlan(root: string): Promise<import('@shared/types').PortfolioSendPlan>;   // 1.2.7 PIX-23
+    send(root: string, ids: number[]): Promise<number>;
   };
   openPath(p: string): Promise<string>;
   openMedia(title?: string): Promise<string[]>;

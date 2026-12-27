@@ -321,6 +321,18 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   the video. Only what is shown changes. It needs the picture readable from WebGL, so `clearup://media|stream`
   answers carry `Access-Control-Allow-Origin` (scheme `corsEnabled`) and the player's `<video>` is `crossOrigin`.
   `components/ClearView.tsx`.
+- **Hide renamed folders (1.2.7, PIX-22):** Photos → a sorted folder → Hide / Unhide: person folders that are not "Person N" go out
+  of People and Folders, remembered per folder (localStorage). No password; `components/PushButton.tsx`.
+- **Add to People Portfolio (1.2.7, PIX-23):** named person folders are written to `pixhaven-people.json` in People Portfolio's
+  backup folder (its data is inside the browser). People Portfolio (`src/lib/pixhaven.ts` there) shows them; one click adds new
+  people and links the folder of those already there by name. Anyone linked to another folder is left alone.
+  `main/portfolio-send.ts`; the photo folder is then matched by itself (`matchSent`).
+- **Better matching (1.2.7, PIX-24):** two groups of 8+ faces are also compared as wholes (`alike` in `faces/cluster.ts`), in Sort
+  and in Combine. On 52 people named by hand (120 faces each at most, among 900 others) faces in the wrong named person went from
+  141 to 29, and grouping takes less than half the time. 2–7 photos that all point to one person, and to nobody else, join them.
+- **Check for mix-ups (1.2.7, PIX-24):** Photos → a sorted folder: groups inside a folder that are someone else, and people who look
+  like another one. Nothing is ticked by itself; moves go through `mergePerson`; Undo puts the last move back
+  (`.clearup/mixup-undo.json`); "Not a mix-up" is remembered (table `mix_ok`). `sorter/mixups.ts`.
 - **The window always opens (1.2.6):** `window-guard.ts` shows the window when its page has loaded or painted. A window that
   does neither for 20 s is replaced (then after 40 s), and after three tries PixHaven starts itself again once. Opening
   PixHaven while it runs always brings its window up. Why a page process once never started is not known.

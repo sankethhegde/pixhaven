@@ -10,7 +10,7 @@ import workerPath from './faces/sort-worker?modulePath';
 import knownWorkerPath from './faces/known-worker?modulePath';
 import type { KnownRow } from './faces/known';
 import type {
-  ApplyProgress, ApplyResult, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, FolderStatus, KnownFolder, LearnPreview, LearnResult, MediaEntry, MergePhoto, MergePlan, MergeResult,
+  ApplyProgress, ApplyResult, CombineEstimate, CombineMatch, CombineProgress, CombineRequest, CombineResult, FolderStatus, KnownFolder, LearnPreview, LearnResult, MediaEntry, MergePhoto, MergePlan, MergeResult, MixApplyResult, MixCheck, MixFinding, MixPick,
   PersonSummary, PhotoRef, ReviewData, ScanEstimate, ScanProgress, SortHistory, SortPlan,
 } from '@shared/types';
 import { openDb, folderId, nextPersonNum, tx, type Db } from './db';
@@ -20,6 +20,8 @@ import { isImageFile } from './image-io';
 import { buildPlan, personLabel } from './sorter/plan';
 import { markKnown, personFolders } from './sorter/learn';
 import { sortedFolders } from './sorter/people-manifest';
+import { canUndo, dismiss } from './sorter/mixups';
+import { AUTO_NAME } from './sorter/combine';
 import { reconcileFolder, relocateFolder, renamePeople } from './sorter/reconcile';
 import { syncGroupLinks } from './group-links';
 import { exiftool, afterSort as tagsAfterSort } from './tags-service';
@@ -559,6 +561,47 @@ export function mergePerson(pid: number, moves: { imageId: number; to: number }[
     }
     log('info', `Merged ${result.merged} photo(s) of person ${pid}: ${result.moved} moved, ${result.renamed} renamed, ${result.left} left, ${result.skipped.length} skipped`);
   }, () => {}).done.then(() => result);
+}
+
+// ---------- 1.2.7 (PIX-24): check a sorted folder for mix-ups ----------
+const rootPath = (fid: number) => (getDb().prepare('SELECT path FROM folders WHERE id = ?').get(fid) as { path: string }).path;
+export async function mixups(fid: number, onProgress: (done: number, total: number) => void): Promise<MixCheck> {
+  const list = await runWorker({ task: 'mixups', folderId: fid, root: '', files: [], keepDirs: [] }, { scan: p => onProgress(p.done, p.total) }, false) as MixFinding[];
+  const chip = getDb().prepare('SELECT chip FROM faces WHERE id = ?');
+  const urls = (ids: number[]) => ids.map(id => faceUrl((chip.get(id) as { chip: string | null } | undefined)?.chip ?? null)).filter((u): u is string => !!u);
+  return { findings: list.map(f => ({ ...f, faceUrls: urls(f.faceIds), otherFaceUrls: urls(f.otherFaceIds) })), canUndo: canUndo(rootPath(fid)) };
+}
+export const mixDismiss = (key: string) => dismiss(getDb(), key);
+export const personDirOf = (pid: number) => (getDb().prepare('SELECT dir FROM people WHERE id = ?').get(pid) as { dir: string | null } | undefined)?.dir ?? null;
+/** Moves what the user picked (picks), or puts the last ones back (null). */
+export function mixMove(fid: number, picks: MixPick[] | null, onProgress: (done: number, total: number) => void): Promise<MixApplyResult & { moves: { from: string; to: string }[]; files: string[] }> {
+  let result: any = null;
+  return queue.add('apply', picks ? 'Photos: separate mixed-up people' : 'Photos: put mixed-up people back', async () => {
+    result = await runWorker({ task: picks ? 'mixApply' : 'mixUndo', folderId: fid, root: '', files: [], keepDirs: [], mixPicks: picks ?? undefined }, { scan: p => onProgress(p.done, p.total) });
+    await syncGroupLinks(result.root);
+    for (const d of result.emptied as string[]) { try { fs.rmdirSync(d); } catch { /* something else is in it: the folder stays */ } }
+    log('info', `Mix-ups ${picks ? 'separated' : 'put back'}: ${result.moved} photo(s) in ${result.people} step(s), ${result.skipped.length} skipped`);
+  }, () => {}).done.then(() => result);
+}
+
+// ---------- 1.2.7 (PIX-23): person folders with a name, for People Portfolio ----------
+export interface NamedFolder { id: number; name: string; dir: string; photos: number; cover: string | null }
+export function namedFolders(root: string): { named: NamedFolder[]; unnamed: number } {
+  const d = getDb();
+  const rows = d.prepare(`SELECT p.id, p.num, p.dir, (SELECT COUNT(DISTINCT f.image_id) FROM faces f WHERE f.person_id = p.id AND f.removed = 0) AS photos
+    FROM people p JOIN folders x ON x.id = p.folder_id WHERE x.path = ? AND p.dir IS NOT NULL`).all(root) as { id: number; num: number; dir: string; photos: number }[];
+  // Their clearest photo alone, kept in their own folder.
+  const best = d.prepare(`SELECT i.path FROM faces f JOIN images i ON i.id = f.image_id WHERE f.person_id = ? AND f.removed = 0 AND f.usable = 1
+    ORDER BY (i.faces = 1) DESC, COALESCE(f.quality, 1) DESC, f.w * f.h DESC LIMIT 40`);
+  const named: NamedFolder[] = [];
+  let unnamed = 0;
+  for (const r of rows) {
+    const name = personLabel(r);
+    if (AUTO_NAME.test(name)) { unnamed++; continue; }
+    const cover = (best.all(r.id) as { path: string }[]).map(x => x.path).find(f => path.dirname(f).toLowerCase() === r.dir.toLowerCase() && /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f) && fs.existsSync(f)) ?? null;
+    named.push({ id: r.id, name, dir: r.dir, photos: r.photos, cover });
+  }
+  return { named, unnamed };
 }
 
 // ---------- v2.8: combine people across sorted folders ----------

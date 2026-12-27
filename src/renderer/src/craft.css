@@ -64,3 +64,20 @@ img.ph-img-handoff { animation: ph-handoff .5s ease both; }
 /* 1.2.4 (PIX-18): a card on Home's grid fills its place; what does not fit scrolls inside it. */
 .ph-dash > * { height: 100%; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .ph-dash > [data-testid="home-slideshow"] { overflow: hidden; }
+
+/* ---------- 1.2.7 (PIX-22): Magnetic + Shine Sweep + 3D Push (PushButton.tsx) ---------- */
+.ph-push-zone { display: inline-flex; padding: 8px; margin: -8px; }
+.ph-push { position: relative; padding: 0; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--accent), #000 42%); cursor: pointer; touch-action: manipulation; transform: translate(var(--px, 0), var(--py, 0)); transition: transform .45s cubic-bezier(.2, 1.8, .4, 1); }
+.ph-push-zone:hover .ph-push { transition-duration: .1s; }
+.ph-push-top { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 92px; height: 32px; padding: 0 14px; border-radius: 10px; background: var(--accent); color: var(--accent-text); font-size: 13px; font-weight: 650; transform: translateY(-4px); transition: transform .4s cubic-bezier(.3, .7, .4, 1.6); }
+.ph-push:hover .ph-push-top { transform: translateY(-6px); transition-duration: .2s; }
+.ph-push:active .ph-push-top { transform: translateY(-1px); transition-duration: .04s; }
+.ph-push:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.ph-push-top::after { content: ""; position: absolute; inset: -20% auto -20% 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); transform: translateX(-160%) skewX(-20deg); pointer-events: none; }
+.ph-push-zone:hover .ph-push-top::after, .ph-push:focus-visible .ph-push-top::after { animation: ph-push-shine .8s ease-in-out; }
+@keyframes ph-push-shine { to { transform: translateX(360%) skewX(-20deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ph-push, .ph-push-top { transition: none; }
+  .ph-push { transform: none; }
+  .ph-push-top::after { animation: none !important; }
+}

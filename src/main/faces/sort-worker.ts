@@ -4,19 +4,21 @@
 // Apply/undo hash every file, so they also run here to keep the window responsive.
 import { parentPort, workerData } from 'node:worker_threads';
 import path from 'node:path';
-import type { CombineRequest, ScanProgress, SortPlan, SortSettings } from '../../shared/types';
+import type { CombineRequest, MixPick, ScanProgress, SortPlan, SortSettings } from '../../shared/types';
 import { openDb } from '../db';
 import { FaceEngine } from './detect';
 import { syncImages, scanImage, groupFolder, trialScan, type ListedFile } from './pipeline';
 import { dot } from './cluster';
 import { combineFolders, estimateCombine, matchPeople, peopleOf } from '../sorter/combine';
 import { allPhotos, mergePerson, suggestMerge } from '../sorter/merge-person';
+import { applyMixups, findMixups, undoMixups } from '../sorter/mixups';
 import { applyPlan, undoSort } from '../sorter/apply';
 import { learnPeople } from '../sorter/learn';
 import { syncPhotoInfo, inspectRow } from '../tidy/inspect';
 
 export interface WorkerInput {
-  task: 'scan' | 'regroup' | 'apply' | 'finish' | 'undo' | 'inspect' | 'estimate' | 'match' | 'combine' | 'mergeSuggest' | 'merge' | 'learn';
+  task: 'scan' | 'regroup' | 'apply' | 'finish' | 'undo' | 'inspect' | 'estimate' | 'match' | 'combine' | 'mergeSuggest' | 'merge' | 'learn' | 'mixups' | 'mixApply' | 'mixUndo';
+  mixPicks?: MixPick[];          // mixApply
   sortId?: number;
   plan?: SortPlan;
   dbPath: string;
@@ -123,6 +125,15 @@ async function main(): Promise<void> {
   }
   if (input.task === 'mergeSuggest') {
     parentPort!.postMessage({ type: 'result', result: suggestMerge(db, input.personId!, s.strictness) });
+    db.close();
+    return;
+  }
+  if (input.task === 'mixups' || input.task === 'mixApply' || input.task === 'mixUndo') {
+    const step = (done: number, total: number) => post({ phase: 'grouping', done, total });
+    const res = input.task === 'mixups' ? findMixups(db, input.folderId, s.strictness, step)
+      : input.task === 'mixApply' ? await applyMixups(db, input.folderId, input.mixPicks ?? [], input.exiftool, step)
+      : await undoMixups(db, input.folderId, input.exiftool, step);
+    parentPort!.postMessage({ type: 'result', result: res });
     db.close();
     return;
   }

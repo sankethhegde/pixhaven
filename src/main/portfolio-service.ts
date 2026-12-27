@@ -12,7 +12,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PortfolioFolder, PortfolioPerson, PortfolioSettings, PortfolioStatus } from '@shared/types';
 import { atticPath } from './attic/client';
-import { log } from './logger';
+
+let note: (text: string) => void = () => {};
+/** Where to log (this file has no Electron imports, so it can be tested). */
+export const setLog = (f: typeof note) => { note = f; };
 
 const FILE_RE = /^people-backup-.*\.json$/i;
 
@@ -46,7 +49,7 @@ export function load(dir: string): PExport {
   if (data?.app !== 'people-portfolio' || !Array.isArray(data.people)) throw new Error(`${path.basename(file)} is not a People Portfolio backup.`);
   data.labels ??= [];
   cache = { file, mtime, data };
-  log('info', `People Portfolio: read ${data.people.length} people from ${path.basename(file)}`);
+  note(`People Portfolio: read ${data.people.length} people from ${path.basename(file)}`);
   return data;
 }
 
@@ -77,6 +80,26 @@ export function folders(s: PortfolioSettings, dirsNamed: (name: string) => strin
     return { id, name, path: s.folders[id] ?? null, suggested, photos: count.get(id) ?? 0 };
   }).sort((a, b) => b.photos - a.photos);
   return { ...base, file: cache?.file ?? null, exportedAt: data.exportedAt ?? null, people: data.people.length, folders: list };
+}
+
+/** 1.2.7 (PIX-23): photo folders not matched yet that are a sorted folder sent from PixHaven: the one holding every
+ *  person folder linked in it. null: nothing new. */
+export function matchSent(s: PortfolioSettings): Record<string, string> | null {
+  if (!s.dir || !s.sent?.length) return null;
+  let data: PExport;
+  try { data = load(s.dir); } catch { return null; }
+  const subs = new Map<string, Set<string>>();
+  for (const p of data.people) {
+    if (p.folder?.source !== 'local' || !p.folder.folderId) continue;
+    const [id, ...rest] = p.folder.folderId.split('/').filter(Boolean);
+    if (id && rest.length && !s.folders[id]) subs.set(id, (subs.get(id) ?? new Set()).add(rest.join('/')));
+  }
+  const found: Record<string, string> = {};
+  for (const [id, set] of subs) {
+    const root = s.sent.find(r => [...set].slice(0, 20).every(f => fs.existsSync(path.join(r, ...f.split('/')))));
+    if (root) found[id] = root;
+  }
+  return Object.keys(found).length ? found : null;
 }
 
 const norm = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();

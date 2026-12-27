@@ -5,12 +5,16 @@
 // into one folder (components/Combine.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { FileOpResult, FolderListing, FolderStatus, KnownFolder, MediaEntry, MediaInfo, PersonSummary } from '@shared/types';
+import { AUTO_NAME } from '@shared/types';
 import { api, errorText } from '../api';
 import { MediaGrid } from '../components/MediaGrid';
 import { Viewer } from '../components/Viewer';
 import { Combine } from '../components/Combine';
 import { MoveDialog } from '../components/MoveDialog';
 import { MergeDialog } from '../components/MergeDialog';
+import { MixCheck } from '../components/MixCheck';
+import { PortfolioSend } from '../components/PortfolioSend';
+import { PushButton } from '../components/PushButton';
 import { hideItems, usePrivacy } from '../components/Privacy';
 import { Button, Icon, Notice, Segmented } from '../components/ui';
 import { DetailsCard, useDetailsOpen } from '../components/DetailsCard';
@@ -24,6 +28,7 @@ interface Props {
 }
 
 type View = 'people' | 'folders';
+const HIDE_KEY = 'photos.hideRenamed:';
 interface Clip { mode: 'copy' | 'move'; paths: string[] }
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -54,7 +59,20 @@ export function Photos({ active, onUpscale, onSort }: Props) {
   const [details, setDetails] = useDetailsOpen();   // v1.0.4: the card on the right (shared with the Library)
   const [merging, setMerging] = useState(false);
   const filter = usePeopleFilter();
-  const shownPeople = useFoundPeople(people, filter);
+  // 1.2.7 (PIX-22): folders the user renamed out of the way, until the button is clicked again (remembered per folder).
+  const [hideNamed, setHideNamed] = useState(false);
+  const renamed = useMemo(() => people.filter(p => p.dir && !AUTO_NAME.test(p.label)), [people]);
+  const renamedDirs = useMemo(() => new Set(hideNamed ? renamed.map(p => p.dir!.toLowerCase()) : []), [renamed, hideNamed]);
+  useEffect(() => { try { setHideNamed(!!root && localStorage.getItem(HIDE_KEY + root.toLowerCase()) === '1'); } catch { setHideNamed(false); } }, [root]);
+  const toggleNamed = () => {
+    const on = !hideNamed;
+    setHideNamed(on); setSelected(new Set()); anchor.current = null;
+    try { if (on) localStorage.setItem(HIDE_KEY + root!.toLowerCase(), '1'); else localStorage.removeItem(HIDE_KEY + root!.toLowerCase()); } catch { /* not remembered */ }
+  };
+  const [checking, setChecking] = useState(false);            // PIX-24
+  const [sending, setSending] = useState<{ only: number | null } | null>(null);   // PIX-23
+  const listed = useMemo(() => (renamedDirs.size ? people.filter(p => !p.dir || !renamedDirs.has(p.dir.toLowerCase())) : people), [people, renamedDirs]);
+  const shownPeople = useFoundPeople(listed, filter);
   const privacy = usePrivacy();
   // v2.10: hidden items locked or shown — the folder list, people and files are listed again.
   const lockKey = `${privacy.unlocked}|${privacy.items}|${privacy.labels}`;
@@ -146,9 +164,9 @@ export function Photos({ active, onUpscale, onSort }: Props) {
   // ---- what the grid shows ----
   const items = useMemo(() => {
     if (view === 'people') return person ? personItems : [];
-    const list = (listing?.entries ?? []).filter(usable);
+    const list = (listing?.entries ?? []).filter(usable).filter(e => e.kind !== 'folder' || !renamedDirs.has(e.path.toLowerCase()));
     return list.sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  }, [view, person, personItems, listing]);
+  }, [view, person, personItems, listing, renamedDirs]);
   const photos = useMemo(() => items.filter(e => e.kind === 'image'), [items]);
 
   const onVisible = useCallback((first: number, last: number) => {
@@ -220,7 +238,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
   useEffect(() => {
     if (!active || !root) return;
     const k = (e: KeyboardEvent) => {
-      if (viewer !== null || ask) return;
+      if (viewer !== null || ask || checking || sending) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
       const c = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
       if (c && key === 'c') copy('copy');
@@ -327,6 +345,11 @@ export function Photos({ active, onUpscale, onSort }: Props) {
             <Segmented label="View" value={view} onChange={v => { setView(v); setSelected(new Set()); }}
               options={[{ value: 'people', label: `People (${people.length})` }, { value: 'folders', label: 'Folders' }]} />
           )}
+          {renamed.length > 0 && !person && (
+            <PushButton onClick={toggleNamed} aria-pressed={hideNamed} data-testid="hide-renamed" title={hideNamed ? `Show the ${plural(renamed.length, 'folder')} you renamed` : `Hide the ${plural(renamed.length, 'folder')} you renamed`}>
+              <Icon name={hideNamed ? 'eye' : 'eyeOff'} size={15} />{hideNamed ? 'Unhide' : 'Hide'}
+            </PushButton>
+          )}
           <Button className="!h-8" variant="ghost" onClick={() => void api.openPath(dir ?? root)} title="Open in File Explorer"><Icon name="external" size={15} />Explorer</Button>
           <Button className="!h-8" variant="ghost" onClick={() => void refresh()} title="Refresh"><Icon name="refresh" size={15} /></Button>
         </div>
@@ -348,8 +371,13 @@ export function Photos({ active, onUpscale, onSort }: Props) {
           <div className="flex-1 min-h-0 overflow-auto px-6 py-4">
             <div className="flex items-center gap-3 mb-4 flex-wrap">
               <PeopleFilter f={filter} />
-              {filter.searching && <span className="text-sm text-muted" data-testid="people-count">{shownPeople.length} of {people.length}</span>}
+              {filter.searching && <span className="text-sm text-muted" data-testid="people-count">{shownPeople.length} of {listed.length}</span>}
+              {hideNamed && renamed.length > 0 && <span className="text-sm text-muted" data-testid="renamed-hidden">{plural(renamed.length, 'renamed folder')} hidden</span>}
+              <span className="ml-auto" />
+              {status?.folderId != null && people.some(p => p.dir) && <Button className="!h-8" onClick={() => setChecking(true)} data-testid="mix-open" title="Find photos in the wrong person's folder, and people split over several folders"><Icon name="people" size={15} />Check for mix-ups</Button>}
+              {renamed.length > 0 && <Button className="!h-8" onClick={() => setSending({ only: null })} data-testid="portfolio-send-all" title="Everyone with a name: new people are added, people already there get their folder linked"><Icon name="plus" size={15} />Add to People Portfolio</Button>}
             </div>
+            {!filter.searching && !shownPeople.length && hideNamed && <div className="text-sm text-muted py-4">Everyone here has a renamed folder. Click Unhide to show them.</div>}
             {filter.searching && !shownPeople.length && <div className="text-sm text-muted py-4">No one matches “{filter.query.trim()}”.</div>}
             <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
               {shownPeople.map(p => (
@@ -374,6 +402,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
             <span className="text-sm text-muted">{plural(personItems.length, 'photo')}{person.dir ? ` · folder “${baseName(person.dir)}”` : ''}</span>
             {person.dir && <Button className="!h-8" variant="ghost" onClick={() => setAsk({ kind: 'rename', path: person.dir!, name: baseName(person.dir!) })} title="Rename this person's folder (the name inside their photos follows)">Rename person</Button>}
             {people.length > 1 && <Button className="!h-8" variant="ghost" onClick={() => setMerging(true)} title="This person is really someone else (or several people): their photos go to that person"><Icon name="people" size={15} />Merge into…</Button>}
+            {person.dir && !AUTO_NAME.test(person.label) && <Button className="!h-8" variant="ghost" onClick={() => setSending({ only: person.id })} data-testid="portfolio-send-one"><Icon name="plus" size={15} />Add to People Portfolio</Button>}
             {person.dir && <Button className="!h-8" variant="ghost" onClick={() => { const d = person.dir!; const label = person.label; setPerson(null); void hide([{ path: d, folder: true }], true, label); }} title="Hide this person and their folder until unlocked with the password"><Icon name="eyeOff" size={15} />Hide person</Button>}
             <span className="ml-auto" />{detailsButton}
           </>}>
@@ -415,6 +444,8 @@ export function Photos({ active, onUpscale, onSort }: Props) {
           void refresh();
         }} />
       )}
+      {checking && status?.folderId != null && <MixCheck folderId={status.folderId} onClose={() => setChecking(false)} onChanged={n => { setNote(n); void refresh(); }} />}
+      {sending && root && <PortfolioSend root={root} only={sending.only} onClose={() => setSending(null)} onDone={n => { setSending(null); setNote(n); }} />}
       {moveTo && root && (
         <MoveDialog mode={moveTo.mode} paths={moveTo.paths} start={view === 'folders' && dir ? dir : root} onDone={r => void sent(r)} onClose={() => setMoveTo(null)} />
       )}

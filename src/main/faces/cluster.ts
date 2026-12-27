@@ -26,6 +26,15 @@ const SAME_PHOTO = 0.1;
 const CLASH_SHARE = 0.2;     // groups sharing up to this share of photos may still merge (collages)
 const ORPHAN_BELOW = 0.04;   // a leftover face joins a person at threshold − this (nearest 3 faces)…
 const ORPHAN_LEAD = 0.1;     // …when that person is clearly closer than anyone else
+// 1.2.7 (PIX-24), measured on a real folder of 61,000 photos where 62 people had been named by hand:
+//  • With thousands of faces in a group its 5 nearest are close to anyone, so look-alikes were chained into one folder.
+//    Two groups of LIKE_FROM+ faces are now also compared as wholes: average similarity between them, over how alike
+//    each is within itself. Different named people stayed under 0.42 in 99.9% of pairs (highest 0.46).
+//  • A few photos of a turned head used to become a new person: a small group now joins the person all of its faces point
+//    to together, a little below the threshold, when nobody else comes close (SMALL_*).
+//  • A folder that is already a mix is not alike within itself either, which made everything look like it: people are
+//    taken to be at least SELF alike (half of the clear ones were above 0.57).
+export const tune = { ALIKE: 0.46, SELF: 0.55, LIKE_FROM: 8, SMALL_MAX: 7, SMALL_BELOW: 0.03, SMALL_LEAD: 0.1 };
 export interface ClusterResult { groups: { anchor: number | null; faceIds: number[] }[] }
 
 /** Faces of one group or person: their sum (for average similarity) and the fingerprints themselves. */
@@ -56,6 +65,13 @@ export function nearestK(e: Float32Array, g: FaceSet, k: number): number {
   return t / (n || 1);
 }
 const nearest = (e: Float32Array, g: FaceSet) => nearestK(e, g, KNN);
+
+/** How alike two groups are as wholes: 1 = as alike as each is within itself, about 0 = strangers. null: too few faces. */
+export function alike(a: { sum: Float32Array; n: number }, b: { sum: Float32Array; n: number }): number | null {
+  if (a.n < tune.LIKE_FROM || b.n < tune.LIKE_FROM) return null;
+  const self = (g: { sum: Float32Array; n: number }) => (dot(g.sum, g.sum) - g.n) / (g.n * (g.n - 1));
+  return dot(a.sum, b.sum) / (a.n * b.n) / Math.sqrt(Math.max(tune.SELF, self(a)) * Math.max(tune.SELF, self(b)));
+}
 
 /** How close two groups are: average linkage, or (for clear matches) nearest-face linkage. Also used to match people
  * across sorted folders (sorter/combine.ts). */
@@ -101,13 +117,24 @@ export function cluster(faces: ClusterFace[], threshold: number): ClusterResult 
   }
 
   // 3. Merge sweeps: join the closest pairs above the threshold until none are left.
+  //    1.2.7: a pair is compared again only when one of the two has changed.
+  const known = new Map<Group, Map<Group, number>>();
+  const close = (a: Group, b: Group): number => {
+    if (dot(a.sum, b.sum) / (a.n * b.n) < threshold - 0.3) return -1;      // linkage() would say no at once
+    const have = known.get(a)?.get(b);
+    if (have !== undefined) return have;
+    const s = (alike(a, b) ?? 1) < tune.ALIKE ? -1 : linkage(a, b, threshold);
+    for (const [x, y] of [[a, b], [b, a]]) { let m = known.get(x); if (!m) known.set(x, m = new Map()); m.set(y, s); }
+    return s;
+  };
+  const changed = (g: Group) => { for (const o of known.get(g)?.keys() ?? []) known.get(o)?.delete(g); known.delete(g); };
   for (let sweep = 0; sweep < 100; sweep++) {
     const live = groups.filter(g => g.alive);
     const pairs: [number, Group, Group][] = [];
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
       const a = live[i], b = live[j];
       if (a.anchor != null && b.anchor != null) continue;
-      const sim = linkage(a, b, threshold);
+      const sim = close(a, b);
       if (sim < threshold) continue;
       // Photos both groups have a face in: fine for a clear match or a few collages, otherwise two people.
       let clash = 0;
@@ -125,10 +152,33 @@ export function cluster(faces: ClusterFace[], threshold: number): ClusterResult 
       add(into.sum, from.sum); into.n += from.n; into.faces.push(...from.faces); into.members.push(...from.members);
       for (const [i, c] of from.images) into.images.set(i, (into.images.get(i) ?? 0) + c);
       from.alive = false;
+      changed(into); changed(from);
       touched.add(into); touched.add(from);
       merged++;
     }
     if (!merged) break;
+  }
+
+  // 3b. Small groups (a turned head, another look): all their faces together point to one person, and to nobody else.
+  {
+    const now = groups.filter(g => g.alive);
+    const bigger = now.filter(g => g.images.size > tune.SMALL_MAX);
+    for (const g of now) {
+      if (g.anchor != null || g.images.size > tune.SMALL_MAX || g.images.size < 2) continue;
+      let best: Group | null = null, b1 = -1, b2 = -1;
+      for (const p of bigger) {
+        if (dot(g.sum, p.sum) / (g.n * p.n) < threshold - 0.3) continue;
+        let t = 0;
+        for (const m of g.members) t += nearestK(m, p, 3);
+        t /= g.n;
+        if (t > b1) { b2 = b1; b1 = t; best = p; } else if (t > b2) b2 = t;
+      }
+      if (!best || b1 < threshold - tune.SMALL_BELOW || b1 - b2 < tune.SMALL_LEAD) continue;
+      if ([...g.images.keys()].some(i => best!.images.has(i))) continue;        // both in one photo: two people
+      for (const [i, c] of g.images) best.images.set(i, c);
+      best.faces.push(...g.faces); best.members.push(...g.members); add(best.sum, g.sum); best.n += g.n;
+      g.alive = false;
+    }
   }
 
   // 4. Weak faces: only clear matches join.

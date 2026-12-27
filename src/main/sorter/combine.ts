@@ -6,10 +6,11 @@
 // Runs in the sort worker. No Electron imports.
 import fs from 'node:fs';
 import path from 'node:path';
+import { AUTO_NAME } from '../../shared/types';
 import type { CombineGroup, CombineProgress, CombineRequest, CombineResult } from '../../shared/types';
 import { type Db, tx, blobToEmb, folderId, nextPersonNum } from '../db';
 import { FACE_MODEL } from '../faces/detect';
-import { dot, linkage, type FaceSet } from '../faces/cluster';
+import { alike, dot, linkage, tune, type FaceSet } from '../faces/cluster';
 import { pasteItems } from '../library/file-ops';
 import { writePeople } from '../library/xmp';
 import { personLabel, safeFolderName } from './plan';
@@ -23,7 +24,7 @@ const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).
 const abs = (root: string, r: string) => path.join(root, ...r.split('/'));
 
 /** Automatic names ("Person 3", "Person 3 (2)"): not a name the user gave. */
-export const AUTO_NAME = /^Person \d+( \(\d+\))?$/i;
+export { AUTO_NAME };                       // who has no name yet
 const MAX_FACES = 300;      // best faces per person in their average: enough to be sure, bounded cost
 const NEAR_FACES = 24;      // of those, kept for the face-by-face check (memory stays small with thousands of people)
 const NAME_BONUS = 0.08;    // the same name given in two folders counts towards a match
@@ -84,6 +85,8 @@ export function matchPeople(people: CombinePersonRow[], threshold: number, onPro
         const avg = dot(a.sum, b.sum) / (a.n * b.n);
         const bonus = nameKey[i] && nameKey[i] === nameKey[j] ? NAME_BONUS : 0;
         if (avg + bonus < threshold - 0.15) continue;       // far apart: skip the face-by-face check
+        // 1.2.7 (PIX-24): with many faces the closest ones always look alike; the two must also match as wholes.
+        if (!bonus && (alike(a, b) ?? 1) < tune.ALIKE) continue;
         const s = Math.max(avg, linkage(a, b, threshold)) + bonus;
         if (s < threshold - ALL_PAIRS) continue;
         sims.set(i * P + j, s);

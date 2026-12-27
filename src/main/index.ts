@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, protocol, shell } from 'electron';
-import type { JobItem, JobUpdate, ModelDownload, PlayerCaps, Settings, TagFilter, UpscaleOptions, WatchQuery, CombineRequest, LabelInfo, MediaTags, ConvertOptions, ConvertResult, EditSpec, SlideFilter, MediaEntry } from '@shared/types';
+import type { JobItem, JobUpdate, ModelDownload, PlayerCaps, Settings, TagFilter, UpscaleOptions, WatchQuery, CombineRequest, LabelInfo, MediaTags, ConvertOptions, ConvertResult, EditSpec, SlideFilter, MediaEntry, MixPick } from '@shared/types';
 import { IMAGE_EXTENSIONS, liteOff } from '@shared/types';
 import { getSettings, updateSettings, writeTurnedOn } from './settings';
 import { detectGpu, hasDedicatedGpu } from './gpu-detect';
@@ -21,6 +21,7 @@ import * as tags from './tags-service';
 import * as watch from './watch-service';
 import { guardWindow } from './window-guard';
 import * as portfolio from './portfolio-service';
+import * as portfolioSend from './portfolio-send';
 import * as privacy from './privacy';
 import * as wallpaper from './wallpaper-service';
 import * as convert from './convert-service';
@@ -683,7 +684,14 @@ handle('home:slide', async (p: string) => {
   return library.screenCopy(p);
 });   // 1.2.4 (PIX-12)
 // 1.2.2 (PIX-5): People Portfolio, read from its backups.
-const portfolioStatus = () => portfolio.folders(getSettings().portfolio, n => watch.dirsNamed(n));
+portfolio.setLog(t => log('info', t));
+/** Its settings, with sorted folders sent from here (1.2.7) matched to the photo folders they became. */
+const portfolioSettings = () => {
+  const s = getSettings().portfolio, found = portfolio.matchSent(s);
+  if (found) updateSettings({ portfolio: { ...s, folders: { ...s.folders, ...found } } });
+  return getSettings().portfolio;
+};
+const portfolioStatus = () => portfolio.folders(portfolioSettings(), n => watch.dirsNamed(n));
 handle('portfolio:status', async () => portfolioStatus());
 handle('portfolio:setDir', async (dir: string | null) => { updateSettings({ portfolio: { ...getSettings().portfolio, dir } }); return portfolioStatus(); });
 handle('portfolio:setFolder', async (id: string, p: string | null) => {
@@ -692,7 +700,24 @@ handle('portfolio:setFolder', async (id: string, p: string | null) => {
   updateSettings({ portfolio: { ...getSettings().portfolio, folders } });
   return portfolioStatus();
 });
-handle('portfolio:match', async (labels: string[]) => portfolio.match(getSettings().portfolio, labels));
+// 1.2.7 (PIX-23): named person folders → People Portfolio (a list in its backup folder; it is added there)
+handle('portfolio:sendPlan', async (root: string) => {
+  const dir = getSettings().portfolio.dir, all = sort.namedFolders(root);
+  const named = privacy.paths(all.named, x => x.dir);
+  if (!dir || !fs.existsSync(dir)) return { ready: false, reason: dir ? 'People Portfolio’s backup folder can’t be reached. Is its drive connected?' : 'Choose the folder People Portfolio backs up to first, in Settings → People Portfolio.', people: [], unnamed: all.unnamed, waiting: 0 };
+  return { ready: true, people: portfolioSend.states(dir, named.map(({ cover: _c, ...x }) => x)), unnamed: all.unnamed, waiting: portfolioSend.waiting(dir) };
+});
+handle('portfolio:send', async (root: string, ids: number[]) => {
+  const dir = getSettings().portfolio.dir;
+  if (!dir) throw new Error('Choose the folder People Portfolio backs up to first.');
+  const pick = new Set(ids);
+  const n = portfolioSend.send(dir, root, privacy.paths(sort.namedFolders(root).named, x => x.dir).filter(p => pick.has(p.id)));
+  const s = getSettings().portfolio;
+  updateSettings({ portfolio: { ...s, sent: [root, ...(s.sent ?? []).filter(r => r.toLowerCase() !== root.toLowerCase())].slice(0, 20) } });
+  log('info', `People Portfolio: ${n} person folder(s) sent`);
+  return n;
+});
+handle('portfolio:match', async (labels: string[]) => portfolio.match(portfolioSettings(), labels));
 handle('app:pipAgain', () => { if (win?.isMinimized() && getSettings().pipOnMinimize) win.webContents.executeJavaScript('window.__pixhavenPip?.(true)', true).catch(() => {}); });
 handle('app:restore', () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); });   // 1.2.1: back from the small window
 handle('player:watchedPaths', () => tags.tagStore().watchedPaths());                        // 1.1.4: Watched filter
@@ -783,6 +808,19 @@ handle('photos:merge', async (pid: number, moves: { imageId: number; to: number 
   const { moves: moved, files, ...r } = await sort.mergePerson(pid, moves, all);
   await tags.afterSort(moved, files).catch(e => log('warn', 'Updating labels after merging failed', e));
   return { merged: r.merged, moved: r.moved, renamed: r.renamed, left: r.left, removed: r.removed, skipped: r.skipped };
+});
+// 1.2.7 (PIX-24) check for mix-ups; hidden people are left out while locked
+const mixProgress = (done: number, total: number) => send('photos:mix-progress', { done, total });
+handle('photos:mixups', async (fid: number) => {
+  const r = await sort.mixups(fid, mixProgress);
+  const seen = (id: number | null) => { const d = id === null ? null : sort.personDirOf(id); return !d || privacy.isVisible(d); };
+  return { ...r, findings: r.findings.filter(f => seen(f.personId) && seen(f.toId)) };
+});
+handle('photos:mixDismiss', (key: string) => sort.mixDismiss(key));
+handle('photos:mixMove', async (fid: number, picks: MixPick[] | null) => {
+  const { moves: moved, files, ...r } = await sort.mixMove(fid, picks, mixProgress);
+  await tags.afterSort(moved, files).catch(e => log('warn', 'Updating labels after separating people failed', e));
+  return { moved: r.moved, people: r.people, skipped: r.skipped };
 });
 // v2.8 combine people across sorted folders
 handle('photos:match', (fids: number[]) => sort.matchAcross(fids, { combine: p => send('photos:combine-progress', p) }));

@@ -136,6 +136,8 @@ export interface ScanProgress {
   skipped?: number;            // cloud-only / unreadable so far
 }
 
+/** A person nobody named yet: "Person 12". */
+export const AUTO_NAME = /^Person \d+( \(\d+\))?$/i;
 export interface PersonSummary {
   id: number;
   label: string;               // "Person 3" (or the folder an earlier sort gave them)
@@ -349,6 +351,18 @@ export interface MergePlan {
   targets: { personId: number; label: string; photos: MergePhoto[]; score: number; faceUrl?: string }[];
   unmatched: MergePhoto[];
 }
+/** 1.2.7 (PIX-24) "Check for mix-ups": photos in a person's folder that are someone else, or a person who is another one. */
+export interface MixFinding {
+  key: string; kind: 'split' | 'same';
+  personId: number; label: string; photos: number;     // whose folder, and how many photos it has
+  imageIds: number[];                                   // the photos this is about
+  toId: number | null; toLabel: string | null;          // who they are; null: nobody known, a folder of their own
+  score: number; faceIds: number[]; otherFaceIds: number[];
+  faceUrls?: string[]; otherFaceUrls?: string[];
+}
+export interface MixCheck { findings: MixFinding[]; canUndo: boolean }
+export interface MixPick { personId: number; toId: number | null; imageIds: number[] }
+export interface MixApplyResult { moved: number; people: number; skipped: { path: string; reason: string }[] }
 export interface MergeResult { merged: number; moved: number; renamed: number; left: number; removed: boolean; skipped: { path: string; reason: string }[] }
 
 // v2.8: how long a scan will take, measured on a few of the folder's photos before it starts.
@@ -613,11 +627,14 @@ export interface Dashboard {
 }
 /** 1.2.2 (PIX-5) People Portfolio: the folder its automatic backups go to, and for each of its local photo folders
  * (by its id there) the folder on this PC it is. */
-export interface PortfolioSettings { dir: string | null; folders: Record<string, string> }
+export interface PortfolioSettings { dir: string | null; folders: Record<string, string>; sent?: string[] }   // sent: sorted folders sent there (1.2.7)
 /** A local photo folder People Portfolio uses, and the folder here it was matched to (null: not yet). */
 export interface PortfolioFolder { id: string; name: string; path: string | null; suggested: string | null; photos: number }
 /** What PixHaven read from People Portfolio's newest backup. */
 export interface PortfolioStatus { dir: string | null; file: string | null; exportedAt: string | null; people: number; error?: string; folders: PortfolioFolder[] }
+/** 1.2.7 (PIX-23) Named person folders to send: new there, to be linked, linked already, or linked to another folder. */
+export interface PortfolioSendPerson { id: number; name: string; dir: string; photos: number; state: 'new' | 'link' | 'linked' | 'other' | 'twice' }
+export interface PortfolioSendPlan { ready: boolean; reason?: string; people: PortfolioSendPerson[]; unnamed: number; waiting: number }
 /** A person from People Portfolio whose name matches one of a video's labels. */
 export interface PortfolioPerson {
   id: string; name: string; bio: string | null; age: number | null; nationality: string | null;
