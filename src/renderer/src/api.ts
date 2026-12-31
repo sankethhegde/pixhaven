@@ -154,7 +154,7 @@ interface PhotosApi {
   match(folderIds: number[]): Promise<CombineMatch>;
   combineEstimate(req: CombineRequest): Promise<CombineEstimate>;
   combine(req: CombineRequest): Promise<CombineResult>;
-  mixups(fid: number): Promise<import('@shared/types').MixCheck>;        // 1.2.7 PIX-24
+  mixups(fid: number, only?: number | null): Promise<import('@shared/types').MixCheck>;        // 1.2.7 PIX-24; only: one person (1.2.8 PIX-26)
   mixDismiss(key: string): Promise<void>;
   mixMove(fid: number, picks: import('@shared/types').MixPick[] | null): Promise<import('@shared/types').MixApplyResult>;
   mergeSuggest(pid: number): Promise<MergePlan>;

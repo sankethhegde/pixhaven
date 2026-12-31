@@ -130,7 +130,7 @@ async function main(): Promise<void> {
   }
   if (input.task === 'mixups' || input.task === 'mixApply' || input.task === 'mixUndo') {
     const step = (done: number, total: number) => post({ phase: 'grouping', done, total });
-    const res = input.task === 'mixups' ? findMixups(db, input.folderId, s.strictness, step)
+    const res = input.task === 'mixups' ? findMixups(db, input.folderId, s.strictness, step, input.personId ?? null)
       : input.task === 'mixApply' ? await applyMixups(db, input.folderId, input.mixPicks ?? [], input.exiftool, step)
       : await undoMixups(db, input.folderId, input.exiftool, step);
     parentPort!.postMessage({ type: 'result', result: res });

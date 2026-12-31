@@ -22,6 +22,7 @@ import * as watch from './watch-service';
 import { guardWindow } from './window-guard';
 import * as portfolio from './portfolio-service';
 import * as portfolioSend from './portfolio-send';
+import * as portfolioVideos from './portfolio-videos';
 import * as privacy from './privacy';
 import * as wallpaper from './wallpaper-service';
 import * as convert from './convert-service';
@@ -86,6 +87,9 @@ function createWindow(attempt = 0): BrowserWindow {
   win.webContents.on('will-navigate', e => e.preventDefault());
   // 1.2.1: minimised while a video plays → it carries on in a small window on the desktop (picture-in-picture, which
   // needs a user gesture: executeJavaScript's userGesture flag stands in for it). Back on screen, it comes back in.
+  // 1.2.8 (PIX-25): at once when labels just changed; otherwise at most every 10 minutes (new people there), so turning
+  // to another window does not keep a disk awake.
+  win.on('blur', () => { if (countTimer || Date.now() - countedAt > 600_000) setImmediate(countVideosNow); });
   win.on('minimize', () => { if (getSettings().pipOnMinimize) win?.webContents.executeJavaScript('window.__pixhavenPip?.(true)', true).catch(() => {}); });
   win.on('restore', () => { win?.webContents.executeJavaScript('window.__pixhavenPip?.(false)', true).catch(() => {}); });
   if (!app.isPackaged) {
@@ -274,7 +278,7 @@ app.whenReady().then(async () => {
   // v2.1: watched folders, labels following files moved inside them, and (optionally) writing labels into files.
   tags.setOnMoved((from, to) => watch.moved(from, to));
   tags.setWriteHooks(p => player.isOpen(p), s => send('tags:writeStatus', s));
-  tags.setOnFromFiles(paths => send('tags:fromFiles', paths));
+  tags.setOnFromFiles(paths => { send('tags:fromFiles', paths); countVideosSoon(); });
   tags.setOnLabelsChanged(() => send('tags:fromFiles', []));   // 1.0.6: label list again (who made each one)
   privacy.setOnChange(s => send('privacy:changed', s));
   tags.setAfterImport(() => void tags.relinkFromIndex(s => watch.bySize(s)).then(n => { if (n) send('watch:changed', { dirs: [], added: 0, removed: 0, relinked: n }); }));
@@ -300,6 +304,7 @@ app.whenReady().then(async () => {
   // 1.0.6: who made the labels from before 1.0.6 (once; again later for labels whose drive wasn't connected).
   if (!process.argv.includes('--selftest')) { setTimeout(() => void tags.classifyLabels(), 25_000); setInterval(() => void tags.classifyLabels(), 30 * 60_000); }
   setInterval(() => tags.dailyBackup(), 6 * 3600_000);
+  if (!process.argv.includes('--selftest')) setTimeout(countVideosNow, 30_000);
   detectGpu().then(async gpu => { applyAutoLowSpec(gpu); await firstRunCheck(gpu); })
     .catch(e => log('error', 'GPU detection failed', e));
 });
@@ -338,6 +343,7 @@ const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     let sync = 0;
     try {
       const r = fn(...args);
+      if (COUNT_AFTER.test(channel)) countVideosSoon();
       sync = performance.now() - t;
       return await r;
     } catch (e) { log('error', `${channel} failed`, e); throw new Error(friendlyError(e)); }
@@ -685,6 +691,19 @@ handle('home:slide', async (p: string) => {
 });   // 1.2.4 (PIX-12)
 // 1.2.2 (PIX-5): People Portfolio, read from its backups.
 portfolio.setLog(t => log('info', t));
+// 1.2.8 (PIX-25): videos per person, for People Portfolio's side panel. Counted a moment after labels change and when the
+// user turns to another window (People Portfolio is one); the file is only written when a count changed.
+let countTimer: NodeJS.Timeout | null = null, countedAt = 0;
+function countVideosNow(): void {
+  if (countTimer) { clearTimeout(countTimer); countTimer = null; }
+  countedAt = Date.now();
+  try {
+    const n = portfolioVideos.writeCounts(getSettings().portfolio.dir, () => tags.tagStore().labelledFiles(), privacy.hiddenTest);
+    if (n !== null) log('info', `People Portfolio: video counts written for ${n} people`);
+  } catch (e) { log('warn', 'Video counts for People Portfolio could not be written', e); }
+}
+const countVideosSoon = () => { if (countTimer) clearTimeout(countTimer); countTimer = setTimeout(countVideosNow, 2500); };
+const COUNT_AFTER = /^(tags:(addLabel|removeLabel|renameLabel|deleteLabel|import|restore|setLocation|findMoved)|privacy:(hide|hideLabel|removePassword)|portfolio:setDir)$/;
 /** Its settings, with sorted folders sent from here (1.2.7) matched to the photo folders they became. */
 const portfolioSettings = () => {
   const s = getSettings().portfolio, found = portfolio.matchSent(s);
@@ -811,8 +830,8 @@ handle('photos:merge', async (pid: number, moves: { imageId: number; to: number 
 });
 // 1.2.7 (PIX-24) check for mix-ups; hidden people are left out while locked
 const mixProgress = (done: number, total: number) => send('photos:mix-progress', { done, total });
-handle('photos:mixups', async (fid: number) => {
-  const r = await sort.mixups(fid, mixProgress);
+handle('photos:mixups', async (fid: number, only: number | null = null) => {   // only: one person's folder (1.2.8, PIX-26)
+  const r = await sort.mixups(fid, mixProgress, only);
   const seen = (id: number | null) => { const d = id === null ? null : sort.personDirOf(id); return !d || privacy.isVisible(d); };
   return { ...r, findings: r.findings.filter(f => seen(f.personId) && seen(f.toId)) };
 });

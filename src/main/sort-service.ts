@@ -565,8 +565,8 @@ export function mergePerson(pid: number, moves: { imageId: number; to: number }[
 
 // ---------- 1.2.7 (PIX-24): check a sorted folder for mix-ups ----------
 const rootPath = (fid: number) => (getDb().prepare('SELECT path FROM folders WHERE id = ?').get(fid) as { path: string }).path;
-export async function mixups(fid: number, onProgress: (done: number, total: number) => void): Promise<MixCheck> {
-  const list = await runWorker({ task: 'mixups', folderId: fid, root: '', files: [], keepDirs: [] }, { scan: p => onProgress(p.done, p.total) }, false) as MixFinding[];
+export async function mixups(fid: number, onProgress: (done: number, total: number) => void, only: number | null = null): Promise<MixCheck> {
+  const list = await runWorker({ task: 'mixups', folderId: fid, personId: only ?? undefined, root: '', files: [], keepDirs: [] }, { scan: p => onProgress(p.done, p.total) }, false) as MixFinding[];
   const chip = getDb().prepare('SELECT chip FROM faces WHERE id = ?');
   const urls = (ids: number[]) => ids.map(id => faceUrl((chip.get(id) as { chip: string | null } | undefined)?.chip ?? null)).filter((u): u is string => !!u);
   return { findings: list.map(f => ({ ...f, faceUrls: urls(f.faceIds), otherFaceUrls: urls(f.otherFaceIds) })), canUndo: canUndo(rootPath(fid)) };

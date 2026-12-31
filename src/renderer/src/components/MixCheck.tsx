@@ -9,7 +9,8 @@ import { Button, Icon, Notice } from './ui';
 const plural = (n: number, w: string) => `${n.toLocaleString()} ${n === 1 ? w : `${w}s`}`;
 const PAGE = 40;
 
-export function MixCheck({ folderId, onChanged, onClose }: { folderId: number; onChanged: (note: string) => void; onClose: () => void }) {
+/** `person`: only that person's folder, in detail against the others (1.2.8, PIX-26). */
+export function MixCheck({ folderId, person, onChanged, onClose }: { folderId: number; person?: { id: number; label: string } | null; onChanged: (note: string) => void; onClose: () => void }) {
   const [check, setCheck] = useState<Check | null>(null);
   const [on, setOn] = useState<Set<string>>(new Set());
   const [own, setOwn] = useState<Set<string>>(new Set());       // matched, but wanted in a folder of their own
@@ -21,8 +22,8 @@ export function MixCheck({ folderId, onChanged, onClose }: { folderId: number; o
   useEffect(() => api.onMixProgress(setP), []);
   const load = useCallback(async () => {
     setCheck(null); setP(null); setOn(new Set()); setShown(PAGE);
-    try { setCheck(await api.photos.mixups(folderId)); } catch (e) { setError(errorText(e)); }
-  }, [folderId]);
+    try { setCheck(await api.photos.mixups(folderId, person?.id)); } catch (e) { setError(errorText(e)); }
+  }, [folderId, person?.id]);
   useEffect(() => { void load(); }, [load]);
 
   const list = check?.findings ?? [];
@@ -81,13 +82,13 @@ export function MixCheck({ folderId, onChanged, onClose }: { folderId: number; o
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center" onClick={() => !busy && onClose()}>
       <div className="w-[860px] max-w-[94vw] max-h-[88vh] flex flex-col rounded-2xl bg-panel border border-line shadow-2xl p-5 gap-3" onClick={e => e.stopPropagation()} role="dialog" aria-label="Check for mix-ups" data-testid="mix-check">
         <div className="flex items-center gap-3">
-          <div className="font-semibold mr-auto">Check for mix-ups</div>
+          <div className="font-semibold mr-auto truncate">Check for mix-ups{person ? `: ${person.label}` : ''}</div>
           {check?.canUndo && <Button variant="ghost" className="!h-8" disabled={!!busy} onClick={() => void move(true)}>{busy === 'undo' ? `Putting back…${pct}` : 'Undo last move'}</Button>}
         </div>
         {error && <Notice tone="danger">{error}</Notice>}
         <div className="flex-1 min-h-0 overflow-auto space-y-5 pr-1">
-          {!check && !error && <div className="text-sm text-muted py-6" role="status">Comparing the faces in this folder…{pct}</div>}
-          {check && !list.length && <div className="text-sm text-muted py-6">No mix-ups found.</div>}
+          {!check && !error && <div className="text-sm text-muted py-6" role="status">{person ? `Comparing ${person.label}’s photos with everyone else’s…` : 'Comparing the faces in this folder…'}{pct}</div>}
+          {check && !list.length && <div className="text-sm text-muted py-6">{person ? `No mix-ups found for ${person.label}.` : 'No mix-ups found.'}</div>}
           {section('split', 'Someone else in a folder', 'Left: the photos in question. Right: the rest of the folder.')}
           {section('same', 'Probably the same person', 'Often photos from the side, or with another look.')}
         </div>

@@ -2,6 +2,8 @@
 //   split  a person's folder holds a group of photos that is someone else (as wholes the two are not alike): it can go to
 //          the person it clearly is, or into a folder of its own.
 //   same   a person who looks like another one (a few photos from the side, another look): can join them.
+// One person (1.2.8, PIX-26): that folder in detail against all the others: also groups of a few photos and single photos
+// that clearly are another person, and everyone in the sorted folder who looks like this person.
 // Nothing changes until the user picks; then photos move through mergePerson (labels, names inside, group photos follow)
 // and everything can be put back (undo is kept in <folder>/.clearup/mixup-undo.json). Two people the user named are
 // never suggested as the same person. Runs in the sort worker. No Electron imports.
@@ -19,6 +21,7 @@ const MIN_PHOTOS = 5;        // a group of fewer photos is not reported as someo
 const SURE_SAME = 0.6;       // two folders this alike as wholes: the same person (different named people: at most 0.46)
 const LEAD = 0.07;           // a few photos: this much closer to one person than to the next
 const CLOSEST = 12;          // people compared face by face
+const PHOTO_LEAD = 0.12;     // one photo: this much closer to another person than to the rest of its own folder
 const NEAR = 60;             // faces of a person used for the closest-face check
 
 interface F { id: number; imageId: number; emb: Float32Array; quality: number }
@@ -36,7 +39,7 @@ function table(db: Db): void { db.exec('CREATE TABLE IF NOT EXISTS mix_ok (key T
 /** "Not a mix-up": not suggested again. */
 export function dismiss(db: Db, key: string): void { table(db); db.prepare('INSERT OR IGNORE INTO mix_ok (key) VALUES (?)').run(key); }
 
-export function findMixups(db: Db, fid: number, threshold: number, onProgress?: (done: number, total: number) => void): MixFinding[] {
+export function findMixups(db: Db, fid: number, threshold: number, onProgress?: (done: number, total: number) => void, only: number | null = null): MixFinding[] {
   table(db);
   const ok = new Set((db.prepare('SELECT key FROM mix_ok').all() as { key: string }[]).map(r => r.key));
   const rows = db.prepare('SELECT id, num, dir FROM people WHERE folder_id = ? AND dir IS NOT NULL').all(fid) as unknown as Row[];
@@ -69,11 +72,37 @@ export function findMixups(db: Db, fid: number, threshold: number, onProgress?: 
     return best;
   };
 
+  /** Single photos of a person that are clearly someone else, together per person they are. */
+  const singles = (p: Someone, taken: Set<number>): MixFinding[] => {
+    const facesIn = new Map<number, number>(), to = new Map<number, { who: Someone; faces: F[] }>();
+    for (const f of p.faces) facesIn.set(f.imageId, (facesIn.get(f.imageId) ?? 0) + 1);
+    const sample = spread(p.faces, 400);
+    for (const f of p.faces) {
+      if (f.quality < WEAK || taken.has(f.imageId) || facesIn.get(f.imageId)! > 1) continue;
+      const own = nearestK(f.emb, { ...p, members: sample.filter(x => x.id !== f.id).map(x => x.emb) }, 3);
+      if (own >= 1 - PHOTO_LEAD) continue;
+      const few = big.filter(o => o.id !== p.id && !o.images.has(f.imageId)).map(o => ({ o, a: dot(f.emb, o.sum) / o.n })).sort((x, y) => y.a - x.a).slice(0, CLOSEST);
+      let who: Someone | null = null, b1 = -1, b2 = -1;
+      for (const { o } of few) { const t = nearestK(f.emb, o.near, 3); if (t > b1) { b2 = b1; b1 = t; who = o; } else if (t > b2) b2 = t; }
+      if (!who || b1 < threshold || b1 - own < PHOTO_LEAD || b1 - b2 < LEAD) continue;
+      to.set(who.id, { who, faces: [...(to.get(who.id)?.faces ?? []), f] });
+    }
+    const out: MixFinding[] = [];
+    for (const { who, faces } of to.values()) {
+      const key = `photo:${p.id}:${who.id}:${Math.min(...faces.map(f => f.id))}`;
+      if (ok.has(key)) continue;
+      const mine = new Set(faces.map(f => f.id));
+      out.push({ key, kind: 'split', personId: p.id, label: p.label, photos: p.images.size, imageIds: faces.map(f => f.imageId), toId: who.id, toLabel: who.label, score: 0, faceIds: show(faces), otherFaceIds: show(p.faces.filter(f => !mine.has(f.id))) });
+    }
+    return out;
+  };
+
   const splits: MixFinding[] = [], same: MixFinding[] = [];
   let done = 0;
   for (const p of all) {
     onProgress?.(done++, all.length);
-    if (p.images.size >= 2 * MIN_PHOTOS) {
+    const mineOnly = p.id === only;
+    if (mineOnly || (only === null && p.images.size >= 2 * MIN_PHOTOS)) {
       const byId = new Map(p.faces.map(f => [f.id, f]));
       const groups = cluster(p.faces.map(f => ({ id: f.id, imageId: f.imageId, emb: f.emb, quality: f.quality })), threshold).groups
         .map(g => g.faceIds.map(id => byId.get(id)!)).sort((a, b) => b.length - a.length);
@@ -83,23 +112,27 @@ export function findMixups(db: Db, fid: number, threshold: number, onProgress?: 
         const mine = new Set(g.map(f => f.id));
         const both = new Set(p.faces.filter(f => !mine.has(f.id)).map(f => f.imageId));
         const images = new Set(g.map(f => f.imageId).filter(i => !both.has(i))), s = setOf(g), like = alike(main, s);
-        if (images.size < MIN_PHOTOS || like === null || like >= tune.ALIKE) continue;
+        if (images.size < (mineOnly ? 2 : MIN_PHOTOS) || (like === null && !mineOnly) || (like !== null && like >= tune.ALIKE)) continue;
         const key = `split:${p.id}:${Math.min(...g.map(f => f.id))}`;
         if (ok.has(key)) continue;
         const to = whoIs(s, images, p.id, LEAD);
-        splits.push({ key, kind: 'split', personId: p.id, label: p.label, photos: p.images.size, imageIds: [...images], toId: to?.id ?? null, toLabel: to?.label ?? null, score: like, faceIds: show(g), otherFaceIds: show(groups[0]) });
+        // Too few photos to say they are a stranger (they may be this person from the side): only when it is clear who.
+        if (!to && (like === null || images.size < MIN_PHOTOS)) continue;
+        splits.push({ key, kind: 'split', personId: p.id, label: p.label, photos: p.images.size, imageIds: [...images], toId: to?.id ?? null, toLabel: to?.label ?? null, score: like ?? 0, faceIds: show(g), otherFaceIds: show(groups[0]) });
       }
+      if (mineOnly) splits.push(...singles(p, new Set(splits.flatMap(f => f.imageIds))));
     }
     if (!p.named && p.images.size <= tune.SMALL_MAX) {
       const to = whoIs(p, p.images, p.id, LEAD);
       const key = `same:${p.id}:${to?.id}`;
-      if (to && !ok.has(key)) same.push({ key, kind: 'same', personId: p.id, label: p.label, photos: p.images.size, imageIds: [...p.images], toId: to.id, toLabel: to.label, score: 0, faceIds: show(p.faces), otherFaceIds: show(to.faces) });
+      if (to && !ok.has(key) && (only === null || mineOnly || to.id === only)) same.push({ key, kind: 'same', personId: p.id, label: p.label, photos: p.images.size, imageIds: [...p.images], toId: to.id, toLabel: to.label, score: 0, faceIds: show(p.faces), otherFaceIds: show(to.faces) });
     }
   }
   // Bigger folders of one person: the smaller joins the bigger, or the one that has a name.
   const gone = new Set<number>();
   for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) {
     const a = big[i], b = big[j];
+    if (only !== null && a.id !== only && b.id !== only) continue;
     if ((a.named && b.named) || gone.has(a.id) || gone.has(b.id)) continue;
     const like = alike(a, b);
     if (like === null || like < SURE_SAME) continue;

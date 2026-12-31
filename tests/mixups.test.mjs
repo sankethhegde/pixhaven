@@ -14,6 +14,7 @@ const { cluster, alike } = await load('faces/cluster');
 const { findMixups, applyMixups, undoMixups, dismiss, canUndo } = await load('sorter/mixups');
 const { states, send, waiting, SEND_FILE } = await load('portfolio-send');
 const portfolio = await load('portfolio-service');
+const { countVideos, writeCounts, VIDEOS_FILE } = await load('portfolio-videos');
 
 let seed = 5;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -134,4 +135,49 @@ test('PIX-23: who is new, who gets the folder linked, and the list for People Po
   backup([person('1', 'Asha', { source: 'local', folderId: 'new/Asha', name: 'Asha' }), person('6', 'Ravi', { source: 'local', folderId: 'new/Ravi', name: 'Ravi' })]);
   assert.deepEqual(portfolio.matchSent({ dir, folders: {}, sent: [path.join(dir, 'elsewhere'), root] }), { new: root });
   assert.equal(portfolio.matchSent({ dir, folders: { new: root }, sent: [root] }), null);
+});
+
+test('PIX-26: one folder in detail: also single photos and pairs of another person; others and other folders left out', async () => {
+  const s = await setup();
+  // Two of Ravi's photos in Asha's folder: too few for the check of the whole folder.
+  const ids = s.db.prepare('SELECT id, image_id FROM faces WHERE person_id = ? ORDER BY id LIMIT 2').all(s.P.Ravi.pid);
+  for (const f of ids) {
+    s.db.prepare('UPDATE faces SET person_id = ? WHERE id = ?').run(s.P.Asha.pid, f.id);
+    const from = s.db.prepare('SELECT path FROM images WHERE id = ?').get(f.image_id).path, to = path.join(s.P.Asha.dir, path.basename(from));
+    fs.renameSync(from, to); s.db.prepare('UPDATE images SET path = ? WHERE id = ?').run(to, f.image_id);
+  }
+  const brief = only => findMixups(s.db, s.fid, 0.34, undefined, only).map(f => [f.kind, f.label, f.toLabel, f.imageIds.length]);
+  assert.deepEqual(brief(null), [['split', 'Asha', null, 9], ['same', 'Person 3', 'Ravi', 3]], 'the whole folder: as before');
+  assert.deepEqual(brief(s.P.Asha.pid), [['split', 'Asha', null, 9], ['split', 'Asha', 'Ravi', 2]]);
+  assert.deepEqual(brief(s.P.Ravi.pid), [['same', 'Person 3', 'Ravi', 3]], 'who looks like this person');
+  assert.deepEqual(brief(s.P['Person 3'].pid), [['same', 'Person 3', 'Ravi', 3]]);
+  assert.deepEqual(brief(s.P['Person 5'].pid), []);
+  const f = findMixups(s.db, s.fid, 0.34, undefined, s.P.Asha.pid)[1];
+  const r = await applyMixups(s.db, s.fid, [{ personId: f.personId, toId: f.toId, imageIds: f.imageIds }]);
+  assert.equal(r.moved, 2);
+  assert.equal(fs.readdirSync(s.P.Ravi.dir).length, 12);
+  assert.deepEqual(brief(s.P.Asha.pid), [['split', 'Asha', null, 9]]);
+  assert.deepEqual(brief(999999), [], 'someone who is gone');
+  s.db.close();
+});
+
+test('PIX-25: videos per person of People Portfolio: by label, copies once, no photos, nothing hidden, written only on a change', () => {
+  const files = [
+    { label: 'asha', path: 'D:\\v\\1.mp4', fingerprint: 'a' }, { label: 'Asha', path: 'E:\\copy of 1.mp4', fingerprint: 'a' }, { label: 'asha', path: 'D:\\v\\2.mkv', fingerprint: 'b' },
+    { label: 'asha', path: 'D:\\v\\p.jpg', fingerprint: 'c' }, { label: 'Asha', path: 'D:\\hidden\\3.mp4', fingerprint: 'd' },
+    { label: 'Mom', path: 'D:\\hidden\\3.mp4', fingerprint: 'd' }, { label: 'Holiday', path: 'D:\\v\\1.mp4', fingerprint: 'a' },
+  ];
+  const hidden = p => p.startsWith('D:\\hidden');
+  assert.deepEqual(countVideos(['Asha ', 'Mom', 'Ravi'], files, hidden), [{ name: 'Asha', videos: 2 }]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pixhaven-count-'));
+  assert.equal(writeCounts(dir, () => files, () => hidden), null, 'no People Portfolio backup there: nothing written');
+  assert.deepEqual(fs.readdirSync(dir), []);
+  fs.writeFileSync(path.join(dir, 'people-backup-1.json'), JSON.stringify({ app: 'people-portfolio', version: 1, exportedAt: '', labels: [], people: [{ id: '1', name: 'Asha', labelIds: [], socialLinks: [] }] }));
+  assert.equal(writeCounts(dir, () => files, () => hidden), 1);
+  assert.equal(writeCounts(dir, () => files, () => hidden), null, 'the same: not written again');
+  assert.equal(writeCounts(dir, () => files.slice(3), () => null), 1, 'fewer now: written');
+  const text = fs.readFileSync(path.join(dir, VIDEOS_FILE), 'utf8');
+  assert.deepEqual(JSON.parse(text).people, [{ name: 'Asha', videos: 1 }]);
+  assert.ok(!/Holiday|Mom|mp4/.test(text), 'no other labels, no file names');
+  assert.equal(writeCounts(null, () => files, () => null), null);
 });

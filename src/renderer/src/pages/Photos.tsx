@@ -69,7 +69,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
     setHideNamed(on); setSelected(new Set()); anchor.current = null;
     try { if (on) localStorage.setItem(HIDE_KEY + root!.toLowerCase(), '1'); else localStorage.removeItem(HIDE_KEY + root!.toLowerCase()); } catch { /* not remembered */ }
   };
-  const [checking, setChecking] = useState(false);            // PIX-24
+  const [checking, setChecking] = useState<{ person: { id: number; label: string } | null } | null>(null);            // PIX-24
   const [sending, setSending] = useState<{ only: number | null } | null>(null);   // PIX-23
   const listed = useMemo(() => (renamedDirs.size ? people.filter(p => !p.dir || !renamedDirs.has(p.dir.toLowerCase())) : people), [people, renamedDirs]);
   const shownPeople = useFoundPeople(listed, filter);
@@ -156,8 +156,8 @@ export function Photos({ active, onUpscale, onSort }: Props) {
     if (person) {
       // The person's folder may have been renamed: their name and folder follow.
       const now = list.find(p => p.id === person.id);
-      if (now) setPerson(now);
-      setPersonItems(await personPhotos(person.id));
+      setPerson(now ?? null);      // null: all their photos went to someone else (1.2.8)
+      if (now) setPersonItems(await personPhotos(person.id)); else setSelected(new Set());
     }
   };
 
@@ -374,7 +374,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
               {filter.searching && <span className="text-sm text-muted" data-testid="people-count">{shownPeople.length} of {listed.length}</span>}
               {hideNamed && renamed.length > 0 && <span className="text-sm text-muted" data-testid="renamed-hidden">{plural(renamed.length, 'renamed folder')} hidden</span>}
               <span className="ml-auto" />
-              {status?.folderId != null && people.some(p => p.dir) && <Button className="!h-8" onClick={() => setChecking(true)} data-testid="mix-open" title="Find photos in the wrong person's folder, and people split over several folders"><Icon name="people" size={15} />Check for mix-ups</Button>}
+              {status?.folderId != null && people.some(p => p.dir) && <Button className="!h-8" onClick={() => setChecking({ person: null })} data-testid="mix-open" title="Find photos in the wrong person's folder, and people split over several folders"><Icon name="people" size={15} />Check for mix-ups</Button>}
               {renamed.length > 0 && <Button className="!h-8" onClick={() => setSending({ only: null })} data-testid="portfolio-send-all" title="Everyone with a name: new people are added, people already there get their folder linked"><Icon name="plus" size={15} />Add to People Portfolio</Button>}
             </div>
             {!filter.searching && !shownPeople.length && hideNamed && <div className="text-sm text-muted py-4">Everyone here has a renamed folder. Click Unhide to show them.</div>}
@@ -402,6 +402,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
             <span className="text-sm text-muted">{plural(personItems.length, 'photo')}{person.dir ? ` · folder “${baseName(person.dir)}”` : ''}</span>
             {person.dir && <Button className="!h-8" variant="ghost" onClick={() => setAsk({ kind: 'rename', path: person.dir!, name: baseName(person.dir!) })} title="Rename this person's folder (the name inside their photos follows)">Rename person</Button>}
             {people.length > 1 && <Button className="!h-8" variant="ghost" onClick={() => setMerging(true)} title="This person is really someone else (or several people): their photos go to that person"><Icon name="people" size={15} />Merge into…</Button>}
+            {person.dir && status?.folderId != null && people.length > 1 && <Button className="!h-8" variant="ghost" onClick={() => setChecking({ person: { id: person.id, label: person.label } })} data-testid="mix-open-one" title="Compare this person's photos with everyone else's: photos that are someone else, and people who are this person"><Icon name="search" size={15} />Check for mix-ups</Button>}
             {person.dir && !AUTO_NAME.test(person.label) && <Button className="!h-8" variant="ghost" onClick={() => setSending({ only: person.id })} data-testid="portfolio-send-one"><Icon name="plus" size={15} />Add to People Portfolio</Button>}
             {person.dir && <Button className="!h-8" variant="ghost" onClick={() => { const d = person.dir!; const label = person.label; setPerson(null); void hide([{ path: d, folder: true }], true, label); }} title="Hide this person and their folder until unlocked with the password"><Icon name="eyeOff" size={15} />Hide person</Button>}
             <span className="ml-auto" />{detailsButton}
@@ -444,7 +445,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
           void refresh();
         }} />
       )}
-      {checking && status?.folderId != null && <MixCheck folderId={status.folderId} onClose={() => setChecking(false)} onChanged={n => { setNote(n); void refresh(); }} />}
+      {checking && status?.folderId != null && <MixCheck folderId={status.folderId} person={checking.person} onClose={() => setChecking(null)} onChanged={n => { setNote(n); void refresh(); }} />}
       {sending && root && <PortfolioSend root={root} only={sending.only} onClose={() => setSending(null)} onDone={n => { setSending(null); setNote(n); }} />}
       {moveTo && root && (
         <MoveDialog mode={moveTo.mode} paths={moveTo.paths} start={view === 'folders' && dir ? dir : root} onDone={r => void sent(r)} onClose={() => setMoveTo(null)} />
@@ -474,7 +475,7 @@ export function Photos({ active, onUpscale, onSort }: Props) {
 function Frame({ head, children }: { head: ReactNode; children: ReactNode }) {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="flex items-center gap-2 px-6 h-11 shrink-0">{head}</div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-6 min-h-11 py-1 shrink-0">{head}</div>
       <div className="flex-1 min-h-0 px-3">{children}</div>
     </div>
   );

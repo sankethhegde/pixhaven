@@ -19,7 +19,7 @@ const identity = () => unit(Float32Array.from({ length: 512 }, gauss));
 const blobOf = id => { const e = unit(Float32Array.from(id, x => x + gauss() * 0.035)); return new Uint8Array(e.buffer, e.byteOffset, e.byteLength); };
 
 /** Asha (12 photos + 8 of a stranger), Ravi (10), Person 3 (3 photos of Ravi), Person 5 (9). */
-async function makeFolder(dbFile) {
+export async function makeFolder(dbFile) {
   for (const d of [ROOT, BACKUP]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
   const db = new DatabaseSync(dbFile);
   db.exec('PRAGMA busy_timeout = 5000;');

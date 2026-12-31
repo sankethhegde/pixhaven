@@ -172,6 +172,12 @@ export class TagStore {
       .map(({ origin_file, origin_sure, ...l }) => ({ ...l, hidden: !!l.hidden, originFile: origin_file, originSure: !!origin_sure }));
   }
 
+  /** Every labelled file with each of its labels (1.2.8: videos per person for People Portfolio). */
+  labelledFiles(): { label: string; path: string; fingerprint: string }[] {
+    return this.db.prepare(`SELECT l.name AS label, m.path, m.fingerprint FROM media_labels ml JOIN labels l ON l.id = ml.label_id
+      JOIN media m ON m.id = ml.media_id WHERE m.path NOT LIKE 'missing:%'`).all() as unknown as { label: string; path: string; fingerprint: string }[];
+  }
+
   /** Id of the label with this name (any case), created if new. */
   labelId(name: string, color: string | null = null, origin: { kind: LabelOrigin; file?: string } | null = null): number {
     const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60);

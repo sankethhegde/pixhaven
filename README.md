@@ -321,6 +321,12 @@ phase0/              proof of concept + PHASE0-RESULTS.md
   the video. Only what is shown changes. It needs the picture readable from WebGL, so `clearup://media|stream`
   answers carry `Access-Control-Allow-Origin` (scheme `corsEnabled`) and the player's `<video>` is `crossOrigin`.
   `components/ClearView.tsx`.
+- **Videos per person in People Portfolio (1.2.8, PIX-25):** videos with a person's name as a label are counted into
+  `pixhaven-videos.json` in People Portfolio's backup folder (`main/portfolio-videos.ts`): a moment after labels change, and when
+  the window loses focus (at most every 10 minutes if no label changed). Copies count once, hidden videos never; only names People
+  Portfolio has are written. It shows the count and Watched (`src/lib/videoCounts.ts` there).
+- **Check for mix-ups for one person (1.2.8, PIX-26):** the same check from a person's page, in more detail: also groups of 2–4
+  photos and single photos that clearly are another person, and everyone who looks like this person (`only` in `findMixups`).
 - **Hide renamed folders (1.2.7, PIX-22):** Photos → a sorted folder → Hide / Unhide: person folders that are not "Person N" go out
   of People and Folders, remembered per folder (localStorage). No password; `components/PushButton.tsx`.
 - **Add to People Portfolio (1.2.7, PIX-23):** named person folders are written to `pixhaven-people.json` in People Portfolio's

@@ -91,7 +91,7 @@ export function hideLabel(id: number, on: boolean): PrivacyStatus {
 // ---------- what the window may see ----------
 
 /** Is this path hidden: itself, a folder above it, or a file with a hidden label. Built once per listing. */
-function hiddenTest(): ((p: string) => boolean) | null {
+export function hiddenTest(): ((p: string) => boolean) | null {
   const s = tagStore();
   const items = s.hiddenItems();
   const labelled = s.hiddenLabelIds().length ? new Set(s.pathsWithHiddenLabels().map(key)) : new Set<string>();
